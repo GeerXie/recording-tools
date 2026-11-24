@@ -1,0 +1,302 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>每日数据录制工作流程</title>
+<style>
+  :root{
+    --blue:#1f6feb; --blue-d:#1a60d0;
+    --ink:#1f2933; --muted:#57606a; --line:#e1e4e8;
+    --bg:#f4f6f9; --card:#ffffff;
+    --green:#1e7e34; --green-bg:#e6f4ea; --green-ln:#a6d8b4;
+    --red:#c0392b;   --red-bg:#fdecec;   --red-ln:#f0b4b4;
+    --amber:#b8860b; --amber-bg:#fef6e0; --amber-ln:#f0d58a;
+  }
+  *{box-sizing:border-box}
+  html{scroll-behavior:smooth}
+  body{
+    margin:0; background:var(--bg); color:var(--ink);
+    font-family:"Noto Sans CJK SC","Microsoft YaHei","PingFang SC",system-ui,-apple-system,"Segoe UI",sans-serif;
+    line-height:1.7; font-size:15px;
+  }
+  /* 顶部 */
+  header.top{
+    background:linear-gradient(135deg,#1f6feb,#3b86f7);
+    color:#fff; padding:26px 20px 22px;
+  }
+  .wrap{max-width:980px; margin:0 auto; padding:0 18px}
+  header.top h1{margin:0; font-size:26px; letter-spacing:.5px}
+  header.top p{margin:6px 0 0; opacity:.92; font-size:14px}
+  /* 导航 */
+  nav.toc{
+    position:sticky; top:0; z-index:20; background:#fff;
+    border-bottom:1px solid var(--line); box-shadow:0 1px 6px rgba(0,0,0,.04);
+  }
+  nav.toc .wrap{display:flex; gap:8px; flex-wrap:wrap; padding:10px 18px}
+  nav.toc a{
+    text-decoration:none; color:var(--muted); font-size:13.5px; font-weight:600;
+    padding:5px 12px; border-radius:20px; border:1px solid var(--line);
+  }
+  nav.toc a:hover{background:#eef3fb; color:var(--blue); border-color:#c7ddfb}
+  /* 阶段概览 */
+  .phases{display:grid; grid-template-columns:repeat(3,1fr); gap:14px; margin:22px 0}
+  .phase-card{
+    background:var(--card); border:1px solid var(--line); border-radius:12px;
+    padding:16px; box-shadow:0 1px 4px rgba(0,0,0,.03)
+  }
+  .phase-card .num{
+    display:inline-flex; align-items:center; justify-content:center;
+    width:30px; height:30px; border-radius:50%; background:var(--blue); color:#fff;
+    font-weight:700; margin-bottom:8px
+  }
+  .phase-card h3{margin:4px 0 4px; font-size:16px}
+  .phase-card p{margin:0; color:var(--muted); font-size:13.5px}
+  /* 区块 */
+  section{margin:30px 0}
+  section > h2{
+    font-size:21px; margin:0 0 4px; padding-left:12px;
+    border-left:5px solid var(--blue)
+  }
+  section > .sub{color:var(--muted); margin:0 0 16px; padding-left:17px; font-size:14px}
+  /* 步骤卡 */
+  .step{
+    background:var(--card); border:1px solid var(--line); border-radius:12px;
+    padding:18px 20px; margin:14px 0; box-shadow:0 1px 4px rgba(0,0,0,.03)
+  }
+  .step h4{margin:0 0 10px; font-size:17px; display:flex; align-items:center; gap:9px}
+  .badge{
+    display:inline-flex; align-items:center; justify-content:center; min-width:26px; height:26px;
+    padding:0 8px; border-radius:7px; background:#eef3fb; color:var(--blue);
+    font-size:14px; font-weight:700
+  }
+  ol.clean{margin:0; padding-left:22px} ol.clean li{margin:6px 0}
+  ul.clean{margin:8px 0; padding-left:20px} ul.clean li{margin:4px 0}
+  /* 提示框 */
+  .callout{border-radius:10px; padding:13px 16px; margin:14px 0; border:1px solid}
+  .callout .t{font-weight:700; margin:0 0 4px; display:flex; align-items:center; gap:8px}
+  .callout p{margin:3px 0}
+  .warn{background:var(--amber-bg); border-color:var(--amber-ln); color:#6b5200}
+  .danger{background:var(--red-bg); border-color:var(--red-ln); color:#7a1f16}
+  .ok{background:var(--green-bg); border-color:var(--green-ln); color:#14532b}
+  .info{background:#e7f3f8; border-color:#cfe8f1; color:#0b4f6c}
+  /* 代码/命令 */
+  .cmd{
+    display:flex; align-items:center; gap:10px; margin:9px 0;
+    background:#0d1117; border-radius:8px; padding:10px 12px; overflow:auto
+  }
+  .cmd code{
+    color:#e6edf3; font-family:"JetBrains Mono",Consolas,"Courier New",monospace;
+    font-size:13.5px; white-space:nowrap
+  }
+  .cmd button{
+    margin-left:auto; flex:none; background:#21262d; color:#c9d1d9; border:1px solid #30363d;
+    border-radius:6px; padding:4px 10px; cursor:pointer; font-size:12.5px
+  }
+  .cmd button:hover{background:#30363d}
+  /* 截图 */
+  figure{margin:14px 0 4px}
+  figure img{
+    max-width:100%; border:1px solid var(--line); border-radius:10px;
+    cursor:zoom-in; display:block; box-shadow:0 2px 10px rgba(0,0,0,.06)
+  }
+  figure figcaption{color:var(--muted); font-size:13px; margin-top:6px; text-align:center}
+  .shot-grid{display:grid; grid-template-columns:1fr 1fr; gap:14px}
+  @media(max-width:720px){ .phases,.shot-grid{grid-template-columns:1fr} }
+  footer{color:var(--muted); font-size:13px; text-align:center; padding:26px 0 40px}
+  .pill{display:inline-block; background:#eef1f4; border:1px solid #d7dde3; border-radius:6px;
+    padding:1px 8px; font-size:13px; font-family:Consolas,monospace}
+  @media print{ nav.toc{display:none} .cmd button{display:none} }
+</style>
+</head>
+<body>
+
+<header class="top">
+  <div class="wrap">
+    <h1>📋 每日数据录制工作流程</h1>
+    <p>面向测试同事 · 按阶段从上到下执行 · 关键注意事项已用色块标出</p>
+  </div>
+</header>
+
+<nav class="toc"><div class="wrap">
+  <a href="#p0">① 开始前 · 内存检查</a>
+  <a href="#p1">② 录制准备与开始</a>
+  <a href="#p1-ex">⚠ 下电异常处理</a>
+  <a href="#p2">③ 录制完成后</a>
+  <a href="#notes">✔ 注意事项汇总</a>
+</div></nav>
+
+<main class="wrap">
+
+  <!-- 概览 -->
+  <div class="phases">
+    <div class="phase-card">
+      <span class="num">1</span>
+      <h3>开始前</h3>
+      <p>检查内存，不足则先转移并清理 J3 数据。</p>
+    </div>
+    <div class="phase-card">
+      <span class="num">2</span>
+      <h3>录制</h3>
+      <p>先 J3、后 XMT，按截图核对配置并确认有数据流。</p>
+    </div>
+    <div class="phase-card">
+      <span class="num">3</span>
+      <h3>录制后</h3>
+      <p>整理并上传 mcap；J3 数据归档、复制到硬盘后再删本地。</p>
+    </div>
+  </div>
+
+  <!-- 阶段1 -->
+  <section id="p0">
+    <h2>① 每日开始前 · 内存检查</h2>
+    <p class="sub">确保有足够空间录制当天数据。</p>
+    <div class="step">
+      <h4><span class="badge">1</span> 检查电脑内存是否充足</h4>
+      <ol class="clean">
+        <li>查看可用内存是否 <strong>≥ 150 GB</strong>。</li>
+        <li>若 <strong>小于 150 GB</strong>：把 <span class="pill">J3</span> 里的数据复制到硬盘；</li>
+        <li>复制成功后，删除本地存储的 J3 数据，腾出空间。</li>
+      </ol>
+      <div class="callout danger">
+        <p class="t">🛑 删除前必须确认</p>
+        <p>务必先确认已成功复制到硬盘，<strong>再删除本地 J3 数据</strong>，避免误删未备份的数据。</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- 阶段2 -->
+  <section id="p1">
+    <h2>② 录制准备与开始</h2>
+    <p class="sub">顺序：先地平线 J3，确认无误后再开 XMT。</p>
+
+    <div class="step">
+      <h4><span class="badge">A</span> 地平线 J3 录制</h4>
+      <ol class="clean">
+        <li>打开桌面的 <strong>地平线 J3</strong> app。</li>
+        <li>对照下方截图，<strong>核对配置是否正确</strong>。</li>
+        <li>点击开始录制，<strong>查看录制是否成功</strong>。</li>
+      </ol>
+      <div class="shot-grid">
+        <figure>
+          <a href="assets/j3-config.jpg" target="_blank"><img src="assets/j3-config.jpg" alt="J3 配置截图"></a>
+          <figcaption>J3 开启配置（核对此配置）</figcaption>
+        </figure>
+        <figure>
+          <a href="assets/j3-record.jpg" target="_blank"><img src="assets/j3-record.jpg" alt="J3 录制截图"></a>
+          <figcaption>J3 录制界面（确认录制成功）</figcaption>
+        </figure>
+      </div>
+    </div>
+
+    <div class="step">
+      <h4><span class="badge">B</span> XMT 录制</h4>
+      <ol class="clean">
+        <li>打开桌面的 <strong>XMT 录制</strong>。</li>
+        <li>对照截图开启录制。</li>
+        <li>检查<strong>可视化界面是否有数据流在上传</strong>。</li>
+      </ol>
+      <figure>
+        <a href="assets/xmt-record.jpg" target="_blank"><img src="assets/xmt-record.jpg" alt="XMT 录制截图"></a>
+        <figcaption>XMT 录制界面（确认有数据流）</figcaption>
+      </figure>
+    </div>
+  </section>
+
+  <!-- 异常处理 -->
+  <section id="p1-ex">
+    <h2>⚠ 异常处理 · 车辆意外下电</h2>
+    <p class="sub">若车辆出现意外下电，会导致此时无法开启 XMT 数据录制。按以下步骤恢复。</p>
+    <div class="step">
+      <div class="callout warn">
+        <p class="t">⚡ 现象</p>
+        <p>XMT 录制无法开启——通常是车辆意外下电后网络端口被防火墙拦截所致。</p>
+      </div>
+      <ol class="clean">
+        <li>打开一个<strong>终端</strong>（位于左边菜单栏，从上到下数第 5 个）。</li>
+        <li>把下面第 1 条命令复制进终端（终端内用 <span class="pill">Ctrl+Shift+V</span> 粘贴），回车：
+          <div class="cmd">
+            <code id="cmd1">ssh -o HostKeyAlgorithms=+ssh-rsa root@172.168.2.60</code>
+            <button onclick="copyCmd('cmd1',this)">复制</button>
+          </div>
+        </li>
+        <li>根据提示输入 <strong>yes</strong>，回车。</li>
+        <li>再把下面第 2 条命令复制进终端，回车：
+          <div class="cmd">
+            <code id="cmd2">iptables -P INPUT ACCEPT</code>
+            <button onclick="copyCmd('cmd2',this)">复制</button>
+          </div>
+        </li>
+        <li>再次打开桌面的 <strong>XMT 录制</strong>，按步骤 B 重试，检查能否正常开启。</li>
+      </ol>
+      <div class="callout info">
+        <p class="t">ℹ️ 说明</p>
+        <p><code>iptables -P INPUT ACCEPT</code> 会把芯片的入站防火墙策略放开，使 XMT 能重新连接。此命令在上面 ssh 登录进芯片后执行。</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- 阶段3 -->
+  <section id="p2">
+    <h2>③ 每日录制完成后</h2>
+    <p class="sub">两件事：mcap 整理上传、J3 数据归档备份。</p>
+
+    <div class="step">
+      <h4><span class="badge">1</span> 整理并上传 mcap 数据</h4>
+      <ol class="clean">
+        <li>把 <span class="pill">/home/chuyun/Data</span> 里所有 <strong>mcapWriter</strong> 文件，
+            整理放进当天对应的 <strong>高速 highspeed</strong> 和 <strong>低速 lowspeed</strong> 文件夹。</li>
+        <li>把当天的文件夹<strong>上传到 IBM Cloud</strong>（用获授权的账号登录，进入对应存储桶后上传）。</li>
+        <li>若当天没能及时完成上传，<strong>用「mcap 上传统计」工具在表格中登记已上传 / 未上传</strong>，改天接着传。</li>
+      </ol>
+      <div class="callout ok">
+        <p class="t">✅ 配套工具</p>
+        <p>桌面的 <strong>mcap 上传统计</strong> 可扫描当天文件、标记上传状态并自动保存进度，适合「分几次传完」的情况。</p>
+      </div>
+    </div>
+
+    <div class="step">
+      <h4><span class="badge">2</span> J3 数据归档与备份</h4>
+      <ol class="clean">
+        <li>把 <span class="pill">/home/chuyun/Data/J3</span> 里的 J3 数据，放到当天对应的文件夹。</li>
+        <li>把它<strong>复制到硬盘</strong>。</li>
+        <li>复制完成并<strong>检查复制成功、确认无误后</strong>，方可删除电脑本地当天的 J3 数据。</li>
+      </ol>
+      <div class="callout danger">
+        <p class="t">🛑 删除前必须确认</p>
+        <p>只有在确认 J3 数据已成功复制到硬盘后，<strong>才能删除本地当天的 J3 数据</strong>。</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- 注意事项 -->
+  <section id="notes">
+    <h2>✔ 注意事项汇总</h2>
+    <p class="sub">最容易出错的四点，执行时重点留意。</p>
+    <div class="step">
+      <ul class="clean">
+        <li><strong>内存 &lt; 150 GB</strong>：先把 J3 数据转移到硬盘并清理本地，再开始当天录制。</li>
+        <li><strong>任何删除前</strong>：务必先确认已成功复制 / 上传，杜绝误删未备份数据。</li>
+        <li><strong>车辆意外下电后</strong>：XMT 录制开不了，需 ssh 登录芯片执行 <code>iptables -P INPUT ACCEPT</code> 再重试。</li>
+        <li><strong>当天没传完</strong>：一定要在「mcap 上传统计」表格里登记已传 / 未传，方便次日续传。</li>
+      </ul>
+    </div>
+  </section>
+
+</main>
+
+<footer>
+  内部作业指引
+</footer>
+
+<script>
+  function copyCmd(id, btn){
+    const txt = document.getElementById(id).innerText;
+    navigator.clipboard.writeText(txt).then(()=>{
+      const old = btn.innerText; btn.innerText = '已复制 ✓';
+      setTimeout(()=>btn.innerText = old, 1500);
+    }).catch(()=>{ btn.innerText='复制失败'; });
+  }
+</script>
+</body>
+</html>

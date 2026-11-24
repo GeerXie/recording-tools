@@ -1,0 +1,10 @@
+__pycache__/
+*.py[cod]
+.venv/
+/录制工具合集.zip
+/录制工具合集.zip.tmp
+rclone.conf
+config.json
+.env
+*.mcap
+*.pack
