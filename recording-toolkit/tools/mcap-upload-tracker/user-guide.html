@@ -1,0 +1,350 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>录制数据管理工具 · 使用指南 / Recording Data Manager · User Guide</title>
+<style>
+  :root{
+    --blue:#1f6feb; --blue-d:#1a60d0; --ink:#1f2933; --muted:#57606a;
+    --line:#e1e4e8; --bg:#f4f6f9; --card:#fff;
+    --green:#1e7e34; --green-bg:#e6f4ea; --green-ln:#a6d8b4;
+    --red:#c0392b; --red-bg:#fdecec; --red-ln:#f0b4b4;
+    --amber:#b8860b; --amber-bg:#fef6e0; --amber-ln:#f0d58a;
+  }
+  *{box-sizing:border-box}
+  html{scroll-behavior:smooth}
+  body{margin:0;background:var(--bg);color:var(--ink);line-height:1.7;font-size:15px;
+    font-family:"Noto Sans CJK SC","Microsoft YaHei","PingFang SC",system-ui,-apple-system,"Segoe UI",sans-serif}
+  .wrap{max-width:1000px;margin:0 auto;padding:0 18px}
+  header.top{background:linear-gradient(135deg,#1f6feb,#3b86f7);color:#fff;padding:30px 20px 24px}
+  header.top h1{margin:0;font-size:27px}
+  header.top h1 .en{display:block;color:#fff;opacity:.85;font-size:19px;font-weight:600;margin-top:2px}
+  header.top p{margin:6px 0 0;opacity:.92;font-size:14px}
+  header.top p.en{color:#fff;opacity:.8;margin-top:2px}
+  nav.toc{position:sticky;top:0;z-index:20;background:#fff;border-bottom:1px solid var(--line);box-shadow:0 1px 6px rgba(0,0,0,.04)}
+  nav.toc .wrap{display:flex;gap:8px;flex-wrap:wrap;padding:10px 18px}
+  nav.toc a{text-decoration:none;color:var(--muted);font-size:13.5px;font-weight:600;padding:5px 12px;border-radius:20px;border:1px solid var(--line)}
+  nav.toc a:hover{background:#eef3fb;color:var(--blue);border-color:#c7ddfb}
+  nav.toc a .en{font-weight:500;opacity:.8}
+  section{margin:30px 0}
+  section>h2{font-size:22px;margin:0 0 4px;padding-left:12px;border-left:5px solid var(--blue)}
+  section>.sub{color:var(--muted);margin:0 0 16px;padding-left:17px;font-size:14px}
+  section>.sub.en{margin-top:-14px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:18px 20px;margin:14px 0;box-shadow:0 1px 4px rgba(0,0,0,.03)}
+  h3{margin:2px 0 10px;font-size:18px}
+  h4{margin:16px 0 8px;font-size:16px;display:flex;align-items:center;gap:9px;flex-wrap:wrap}
+  .badge{display:inline-flex;align-items:center;justify-content:center;min-width:26px;height:26px;padding:0 8px;border-radius:7px;background:#eef3fb;color:var(--blue);font-size:14px;font-weight:700}
+  ol.clean{margin:6px 0;padding-left:22px} ol.clean li{margin:7px 0}
+  ul.clean{margin:8px 0;padding-left:20px} ul.clean li{margin:5px 0}
+  /* 英文（次要样式） / English text, styled as secondary */
+  .en{color:var(--muted);font-size:.92em}
+  p.en{margin-top:-2px}
+  span.en, h2 .en, h3 .en, h4 .en{font-weight:500}
+  h2 .en, h3 .en{display:block;font-size:.72em;margin-top:1px}
+  li>.en, td>.en, figcaption>.en, .callout .en{display:block}
+  .callout .en{color:inherit;opacity:.8}
+  /* 流程图 / flowcharts */
+  .flow{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:16px 0;padding:14px;background:#fafbfc;border:1px solid var(--line);border-radius:10px}
+  .node{background:#eef3fb;border:1px solid #c7ddfb;color:#1f4e8c;border-radius:9px;padding:8px 13px;font-weight:600;font-size:13.5px;white-space:nowrap}
+  .node.start{background:var(--blue);color:#fff;border:none}
+  .node.end{background:var(--green-bg);border-color:var(--green-ln);color:var(--green)}
+  .node.warn{background:var(--amber-bg);border-color:var(--amber-ln);color:#6b5200}
+  .arrow{color:#9aa4ad;font-weight:800;font-size:16px}
+  .node .en{display:block;color:inherit;opacity:.85;font-size:12px;font-weight:500}
+  .node small{display:block;font-weight:500;font-size:11.5px;color:var(--muted);margin-top:2px}
+  .node.start small{color:#dbe7fb}
+  /* 提示框 / callouts */
+  .callout{border-radius:10px;padding:13px 16px;margin:14px 0;border:1px solid}
+  .callout .t{font-weight:700;margin:0 0 4px;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+  .callout p{margin:3px 0}
+  .warn{background:var(--amber-bg);border-color:var(--amber-ln);color:#6b5200}
+  .danger{background:var(--red-bg);border-color:var(--red-ln);color:#7a1f16}
+  .ok{background:var(--green-bg);border-color:var(--green-ln);color:#14532b}
+  .info{background:#e7f3f8;border-color:#cfe8f1;color:#0b4f6c}
+  /* 代码 / code */
+  .cmd{display:flex;align-items:flex-start;gap:10px;margin:9px 0;background:#0d1117;border-radius:8px;padding:10px 12px;overflow:auto}
+  .cmd code{color:#e6edf3;font-family:"JetBrains Mono",Consolas,monospace;font-size:13px;white-space:pre;flex:1}
+  .cmd button{flex:none;background:#21262d;color:#c9d1d9;border:1px solid #30363d;border-radius:6px;padding:4px 10px;cursor:pointer;font-size:12.5px}
+  .cmd button:hover{background:#30363d}
+  code.inline{background:#eef1f4;border:1px solid #e1e4e8;border-radius:4px;padding:1px 6px;font-family:Consolas,monospace;font-size:13px}
+  /* 表格 / tables */
+  table{border-collapse:collapse;width:100%;margin:12px 0;font-size:14px}
+  th,td{border:1px solid var(--line);padding:8px 10px;text-align:left;vertical-align:top}
+  th{background:#f0f3f6;color:var(--muted)}
+  /* 图片 / images */
+  figure{margin:14px 0 4px}
+  figure img{max-width:100%;border:1px solid var(--line);border-radius:10px;cursor:zoom-in;display:block;box-shadow:0 2px 10px rgba(0,0,0,.06)}
+  figure figcaption{color:var(--muted);font-size:13px;margin-top:6px}
+  footer{color:var(--muted);font-size:13px;text-align:center;padding:26px 0 40px}
+  @media print{nav.toc{display:none}.cmd button{display:none}}
+</style>
+</head>
+<body>
+
+<header class="top"><div class="wrap">
+  <h1>📦 录制数据管理工具 · 使用指南<span class="en" lang="en">Recording Data Manager · User Guide</span></h1>
+  <p>每天录制数据的 整理 → 备份硬盘 → 上传云端，点几下、关键步骤确认 · 全程不自动删除</p>
+  <p class="en" lang="en">Daily recorded data: Organize → Back up to drive → Upload to cloud, in a few clicks with confirmation at key steps · nothing is ever deleted automatically</p>
+  <p class="en" lang="en">Each Chinese passage is followed by its English counterpart. Buttons and tabs are quoted as the tool shows them, "中文 / English". Screenshots show the Chinese UI.</p>
+</div></header>
+
+<nav class="toc"><div class="wrap">
+  <a href="#prep">① 准备 · 装 rclone <span class="en" lang="en">/ Setup · rclone</span></a>
+  <a href="#cred">② IBM 凭证(只用写权限) <span class="en" lang="en">/ IBM credentials (write only)</span></a>
+  <a href="#settings">③ 设置页 <span class="en" lang="en">/ Settings</span></a>
+  <a href="#funcs">④ 三大功能 <span class="en" lang="en">/ Main functions</span></a>
+  <a href="#faq">常见问题 <span class="en" lang="en">/ FAQ</span></a>
+</div></nav>
+
+<main class="wrap">
+
+  <!-- 准备 / Preparation -->
+  <section id="prep">
+    <h2>① 准备（依赖）<span class="en" lang="en">Preparation (dependencies)</span></h2>
+    <p class="sub">需要 Python 3、PyQt5、rclone（备份/上传用）。</p>
+    <p class="sub en" lang="en">You need Python 3, PyQt5 and rclone (used for backup / upload).</p>
+    <div class="card">
+      <ul class="clean">
+        <li><b>Python 3</b>（建议 3.8+ <span class="en" lang="en">/ 3.8+ recommended</span>）</li>
+        <li><b>PyQt5</b>：<code class="inline">pip install PyQt5</code></li>
+        <li><b>rclone</b>：见下方安装命令<span class="en" lang="en">See the install commands below.</span></li>
+      </ul>
+
+      <h4><span class="badge">A</span> Linux 装 rclone（免 sudo，推荐） <span class="en" lang="en">/ Linux: install rclone (no sudo, recommended)</span></h4>
+      <p>装到 <code class="inline">~/.local/bin</code>，与工具默认路径一致：</p>
+      <p class="en" lang="en">Installs to <code class="inline">~/.local/bin</code>, which matches the tool's default path:</p>
+      <div class="cmd"><code id="c1">mkdir -p ~/.local/bin
+cd /tmp
+wget -O rclone.zip https://downloads.rclone.org/rclone-current-linux-amd64.zip
+unzip rclone.zip
+cp rclone-*-linux-amd64/rclone ~/.local/bin/rclone
+chmod +x ~/.local/bin/rclone
+~/.local/bin/rclone version</code><button onclick="cp('c1',this)">复制 / Copy</button></div>
+      <p style="color:var(--muted);font-size:13px">也可直接在工具目录执行 <code class="inline">bash install.sh</code> 自动完成。<br>
+        <span lang="en">Or run <code class="inline">bash install.sh</code> in the tool's folder to do all of this automatically.</span></p>
+
+      <h4><span class="badge">B</span> Linux 用系统包（需 sudo） <span class="en" lang="en">/ Linux: system package (needs sudo)</span></h4>
+      <div class="cmd"><code id="c2">sudo apt install rclone</code><button onclick="cp('c2',this)">复制 / Copy</button></div>
+
+      <h4><span class="badge">C</span> Windows</h4>
+      <ol class="clean">
+        <li>下载 <span class="en" lang="en" style="display:inline">/ Download</span> <code class="inline">https://downloads.rclone.org/rclone-current-windows-amd64.zip</code></li>
+        <li>解压，把 <code class="inline">rclone.exe</code> 放到固定文件夹，如 <code class="inline">C:\rclone\rclone.exe</code>
+          <span class="en" lang="en">Unzip it and put <code class="inline">rclone.exe</code> in a permanent folder, e.g. <code class="inline">C:\rclone\rclone.exe</code>.</span></li>
+        <li>工具「设置」页把「rclone 路径」填成该位置
+          <span class="en" lang="en">In the tool's "⚙ 设置 / Settings" tab, set "rclone 路径 / rclone path" to that location.</span></li>
+      </ol>
+
+      <h4><span class="badge">D</span> macOS</h4>
+      <div class="cmd"><code id="c3">brew install rclone</code><button onclick="cp('c3',this)">复制 / Copy</button></div>
+
+      <p style="color:var(--muted);font-size:13px">验证：任意终端执行 <code class="inline">rclone version</code> 能看到版本号即安装成功。<br>
+        <span lang="en">Check: run <code class="inline">rclone version</code> in any terminal; if it prints a version number, rclone is installed.</span></p>
+
+      <div class="callout info"><p class="t">ℹ️ 启动工具 <span class="en" lang="en" style="display:inline">/ Start the tool</span></p>
+        <p>Linux：<code class="inline">bash run.sh</code>（或桌面图标「录制数据管理工具」）　Windows：双击 <code class="inline">run.bat</code></p>
+        <p class="en" lang="en">Linux: <code class="inline">bash run.sh</code> (or the "Recording Data Manager" desktop icon)　Windows: double-click <code class="inline">run.bat</code></p></div>
+    </div>
+  </section>
+
+  <!-- IBM 凭证 / IBM credentials -->
+  <section id="cred">
+    <h2>② 在 IBM Cloud 申请上传凭证（只需"写入"权限）<span class="en" lang="en">Get upload credentials in IBM Cloud (write access only)</span></h2>
+    <p class="sub">工具用 IBM Cloud Object Storage 的 HMAC 密钥上传。只申请写入权限即可，不要申请管理员。</p>
+    <p class="sub en" lang="en">The tool uploads with an HMAC key for IBM Cloud Object Storage. Request write access only — never administrator access.</p>
+
+    <div class="callout danger">
+      <p class="t">🛑 权限只选 <code class="inline">Writer</code>（写入者） <span class="en" lang="en" style="display:inline">/ Choose the <code class="inline">Writer</code> role only</span></p>
+      <p>它能「列举 + 读 + 写」，上传足够。<span class="en" lang="en">It can list, read and write, which is all an upload needs.</span></p>
+      <p>• <b>不要选 <code class="inline">Manager</code>（管理员）</b> —— 那是管理员权限，上传用不到。
+        <span class="en" lang="en"><b>Do not choose <code class="inline">Manager</code></b> — that is administrator access, which uploading does not need.</span></p>
+      <p>• <b>也不要选 <code class="inline">Object Writer</code>（对象写入者）</b> —— 它<b>不能列举对象</b>，工具会报 <code class="inline">403 AccessDenied</code>（实测踩过的坑）。
+        <span class="en" lang="en"><b>Do not choose <code class="inline">Object Writer</code> either</b> — it <b>cannot list objects</b>, so the tool fails with <code class="inline">403 AccessDenied</code> (we learned this the hard way).</span></p>
+    </div>
+
+    <div class="card">
+      <h3>步骤 <span class="en" lang="en" style="display:inline">/ Steps</span></h3>
+      <ol class="clean">
+        <li>登录 IBM Cloud → 左上角 <b>☰ 菜单</b> → <b>资源列表（Resource list）</b>。
+          <span class="en" lang="en">Log in to IBM Cloud → <b>☰ menu</b> (top left) → <b>Resource list</b>.</span></li>
+        <li>展开 <b>存储（Storage）</b> → 点开 <b>Cloud Object Storage 实例</b>（例如 <code class="inline">AEB Replay test</code>）。
+          <span class="en" lang="en">Expand <b>Storage</b> → open your <b>Cloud Object Storage instance</b> (e.g. <code class="inline">AEB Replay test</code>).</span></li>
+        <li>左侧 <b>服务凭证（Service credentials）</b> → 右上 <b>新建凭证（New credential）</b>。
+          <span class="en" lang="en">Left menu → <b>Service credentials</b> → <b>New credential</b> (top right).</span></li>
+        <li>关闭「受控于 Secrets Manager」，角色选 <b>Writer</b>，打开「包含 HMAC 凭证」，然后点「添加」。
+          <span class="en" lang="en">Turn off "Managed by Secrets Manager", choose role <b>Writer</b>, turn on "Include HMAC credential", then click "Add".</span></li>
+      </ol>
+
+
+      <ol class="clean" start="5">
+        <li>创建后，在列表里点该凭证左侧 <b>展开箭头 ∨</b>，JSON 里 <code class="inline">cos_hmac_keys</code> 下找到 <code class="inline">access_key_id</code> 和 <code class="inline">secret_access_key</code>。
+          <span class="en" lang="en">Once created, click the <b>expand arrow ∨</b> to the left of the credential in the list; in the JSON, under <code class="inline">cos_hmac_keys</code>, find <code class="inline">access_key_id</code> and <code class="inline">secret_access_key</code>.</span></li>
+      </ol>
+
+      <div class="callout info"><p class="t">ℹ️ 还需要知道 <span class="en" lang="en" style="display:inline">/ You also need</span></p>
+        <p>桶名（如 <code class="inline">aeb-replay-upload</code>）和端点（COS「端点」页按区域选，如 eu-de 是 <code class="inline">s3.eu-de.cloud-object-storage.appdomain.cloud</code>）。
+          <span class="en" lang="en">The bucket name (e.g. <code class="inline">aeb-replay-upload</code>) and the endpoint (pick it by region on the COS "Endpoints" page; for eu-de it is <code class="inline">s3.eu-de.cloud-object-storage.appdomain.cloud</code>).</span></p></div>
+    </div>
+  </section>
+
+  <!-- 设置 / Settings -->
+  <section id="settings">
+    <h2>③ 在工具"设置"页填写<span class="en" lang="en">Fill in the tool's Settings tab</span></h2>
+    <p class="sub">填完点「💾 保存设置」→「测试云端连接」，能访问桶即成功。</p>
+    <p class="sub en" lang="en">When done, click "💾 保存设置 / Save settings" → "测试云端连接 / Test cloud connection"; it succeeds when the bucket is reachable.</p>
+    <div class="card">
+      <table>
+        <tr><th>字段 <span class="en" lang="en">/ Field</span></th><th>填什么 <span class="en" lang="en">/ What to enter</span></th><th>示例 <span class="en" lang="en">/ Example</span></th></tr>
+        <tr><td>数据目录<span class="en" lang="en">Data folder</span></td><td>录制数据根目录<span class="en" lang="en">Root folder of the recorded data</span></td><td><code class="inline">/home/chuyun/Data</code></td></tr>
+        <tr><td>J3 子目录<span class="en" lang="en">J3 subfolder</span></td><td>J3 数据子文件夹名<span class="en" lang="en">Name of the J3 data subfolder</span></td><td><code class="inline">J3</code></td></tr>
+        <tr><td>当天文件夹前缀<span class="en" lang="en">Day folder prefix</span></td><td>命名前缀<span class="en" lang="en">Your team's naming prefix</span></td><td><code class="inline">EU2</code></td></tr>
+        <tr><td>移动硬盘目录<span class="en" lang="en">External drive folder</span></td><td>备份用硬盘路径（也可在备份页「检测」）<span class="en" lang="en">Path of the backup drive (or use "检测 / Detect" on the Backup tab)</span></td><td><code class="inline">/media/用户名/硬盘名</code><br><code class="inline">/media/&lt;user&gt;/&lt;drive&gt;</code></td></tr>
+        <tr><td>rclone 路径<span class="en" lang="en">rclone path</span></td><td>rclone 可执行文件位置<span class="en" lang="en">Location of the rclone executable</span></td><td><code class="inline">~/.local/bin/rclone</code></td></tr>
+        <tr><td>桶 bucket</td><td>COS 桶名<span class="en" lang="en">COS bucket name</span></td><td><code class="inline">aeb-replay-upload</code></td></tr>
+        <tr><td>端点 endpoint</td><td>COS 端点<span class="en" lang="en">COS endpoint</span></td><td><code class="inline">s3.eu-de…appdomain.cloud</code></td></tr>
+        <tr><td>rclone remote 名<span class="en" lang="en">rclone remote name</span></td><td>随意，保持默认即可<span class="en" lang="en">Any name; the default is fine</span></td><td><code class="inline">cos</code></td></tr>
+        <tr><td>access_key_id</td><td>上一步 HMAC 的<span class="en" lang="en">From the HMAC key in the previous step</span></td><td>你自己的 HMAC 值<span class="en" lang="en">Your own HMAC value</span></td></tr>
+        <tr><td>secret_access_key</td><td>上一步 HMAC 的<span class="en" lang="en">From the HMAC key in the previous step</span></td><td>你自己的 HMAC 值<span class="en" lang="en">Your own HMAC value</span></td></tr>
+      </table>
+      <div class="callout info"><p class="t">ℹ️ 保存后 <span class="en" lang="en" style="display:inline">/ After saving</span></p>
+        <p>工具会自动写入 rclone 配置（<code class="inline">~/.config/rclone/rclone.conf</code>），之后上传就能用了。密钥是机密，只存在你自己电脑上，不要外发。
+          <span class="en" lang="en">The tool writes the rclone config (<code class="inline">~/.config/rclone/rclone.conf</code>) for you; uploading works from then on. The keys are secret — they stay on your own computer; do not share them.</span></p></div>
+    </div>
+  </section>
+
+  <!-- 功能 / Functions -->
+  <section id="funcs">
+    <h2>④ 三大功能怎么用<span class="en" lang="en">Using the three main functions</span></h2>
+    <p class="sub">每天：录制产出 → 整理到当天文件夹 → 备份硬盘 / 上传云端。</p>
+    <p class="sub en" lang="en">Every day: recordings produced → organize into the day's folders → back up to drive / upload to cloud.</p>
+
+    <div class="card">
+      <h4>每日总流程 <span class="en" lang="en">/ Daily overview</span></h4>
+      <div class="flow">
+        <span class="node start">录制产出<span class="en" lang="en">Recordings</span><small>Data根 + J3 · Data root + J3</small></span>
+        <span class="arrow">→</span>
+        <span class="node">① 整理<span class="en" lang="en">Organize</span><small>归到当天文件夹 · into day folders</small></span>
+        <span class="arrow">→</span>
+        <span class="node end">② 备份硬盘<span class="en" lang="en">Back up to drive</span><small>复制+校验 · copy + verify</small></span>
+        <span class="arrow">&amp;</span>
+        <span class="node end">③ 上传云端<span class="en" lang="en">Upload to cloud</span><small>IBM COS</small></span>
+      </div>
+    </div>
+
+    <!-- 整理 / Organize -->
+    <div class="card">
+      <h3>① 整理<span class="en" lang="en">Organize</span></h3>
+      <p>把根目录里零散的原始数据，按高/低速归到当天文件夹。</p>
+      <p class="en" lang="en">Sorts the loose raw recordings in the root folder into the day's high-speed / low-speed folders.</p>
+      <div class="flow">
+        <span class="node start">选类型<span class="en" lang="en">Choose type</span><small>mcap/J3</small></span><span class="arrow">→</span>
+        <span class="node">选日期<span class="en" lang="en">Choose date</span></span><span class="arrow">→</span>
+        <span class="node warn">选归类<span class="en" lang="en">Sorting mode</span><small>分界时间/全天低/全天高 · cut-off / all low / all high</small></span><span class="arrow">→</span>
+        <span class="node">🔍扫描<span class="en" lang="en">Scan</span></span><span class="arrow">→</span>
+        <span class="node">核对每行高/低<span class="en" lang="en">Check high/low per row</span></span><span class="arrow">→</span>
+        <span class="node">👁预览<span class="en" lang="en">Preview</span></span><span class="arrow">→</span>
+        <span class="node end">✅执行整理<span class="en" lang="en">Run organize</span></span>
+      </div>
+      <figure>
+        <a href="images/tool-organize.png" target="_blank"><img src="images/tool-organize.png" alt="整理页 / Organize tab"></a>
+        <figcaption>↑ 整理页：每行可改「高/低」，录制中的行自动跳过（变蓝），异常标黄。
+          <span class="en" lang="en">Organize tab: "high/low" can be changed per row; rows still recording are skipped automatically (shown blue); problems are highlighted yellow.</span></figcaption>
+      </figure>
+      <ul class="clean">
+        <li>高/低速<b>无法自动判断</b>：整天同一种选「全天低/高」；一天里有高有低用「分界时间」再逐行微调。
+          <span class="en" lang="en">High vs. low speed <b>cannot be detected automatically</b>: if the whole day is one speed, choose "全天低速 / All day low" or "全天高速 / All day high"; if a day has both, use "按分界时间 / By cutoff" and fine-tune row by row.</span></li>
+        <li><b>正在录制</b>的文件自动跳过；缺视频/0字节等<b>异常标黄</b>让你定，不擅自处理。
+          <span class="en" lang="en">Files <b>still being recorded</b> are skipped automatically; <b>problems</b> such as a missing video or 0-byte files are <b>highlighted yellow</b> for you to decide — the tool does not act on them by itself.</span></li>
+        <li>目标已有同名 → <b>逐个问你</b>是否覆盖。
+          <span class="en" lang="en">Same name already at the destination → the tool <b>asks you file by file</b> whether to overwrite.</span></li>
+      </ul>
+    </div>
+
+    <!-- 备份 / Backup -->
+    <div class="card">
+      <h3>② 备份硬盘（复制 + 校验，<span style="color:var(--red)">不自动删除</span>）<span class="en" lang="en">Back up to drive (copy + verify, <span style="color:var(--red)">no automatic deletion</span>)</span></h3>
+      <div class="flow">
+        <span class="node start">选类型/日期/速度<span class="en" lang="en">Type / date / speed</span></span><span class="arrow">→</span>
+        <span class="node">检测硬盘<span class="en" lang="en">Detect drive</span></span><span class="arrow">→</span>
+        <span class="node">①预检<span class="en" lang="en">Pre-check</span><small>大小/空间/查重 · size / space / duplicates</small></span><span class="arrow">→</span>
+        <span class="node end">②复制+校验<span class="en" lang="en">Copy + verify</span></span>
+      </div>
+      <figure>
+        <a href="images/tool-backup.png" target="_blank"><img src="images/tool-backup.png" alt="备份硬盘页 / Back up to drive tab"></a>
+        <figcaption>↑ 备份页：预检先算大小、查空间；复制完逐文件校验。
+          <span class="en" lang="en">Backup tab: the pre-check calculates the size and checks free space; after copying, every file is verified.</span></figcaption>
+      </figure>
+      <ul class="clean">
+        <li><b>永远不删本地</b>，校验通过只提示「可手动删除」。
+          <span class="en" lang="en"><b>Local data is never deleted</b>; after a successful verify the tool only tells you it "can be deleted manually".</span></li>
+        <li>硬盘已有的按大小<b>秒跳过</b>；发现重复<b>弹窗问你</b>（跳过/覆盖/取消）。
+          <span class="en" lang="en">Files already on the drive (same size) are <b>skipped instantly</b>; for duplicates a <b>dialog asks you</b> (skip / overwrite / cancel).</span></li>
+        <li>空间不足 → 停止报错。默认按大小校验，勾「深度校验」则逐文件 sha256。右侧 <b>⏹停止</b> 可随时中断。
+          <span class="en" lang="en">Not enough space → stops with an error. Verification is by size by default; tick "深度校验 / Deep verify" for a per-file sha256 check. The <b>⏹ 停止 / Stop</b> button on the right interrupts at any time.</span></li>
+      </ul>
+    </div>
+
+    <!-- 上传 / Upload -->
+    <div class="card">
+      <h3>③ 上传云端（IBM COS）<span class="en" lang="en">Upload to cloud (IBM COS)</span></h3>
+      <div class="flow">
+        <span class="node start">选日期/速度<span class="en" lang="en">Date / speed</span></span><span class="arrow">→</span>
+        <span class="node">🔍扫描（本机+硬盘）<span class="en" lang="en">Scan (local + drives)</span></span><span class="arrow">→</span>
+        <span class="node">勾选要传的<span class="en" lang="en">Tick what to upload</span></span><span class="arrow">→</span>
+        <span class="node warn">①查重复+算总大小<span class="en" lang="en">Check duplicates + total size</span></span><span class="arrow">→</span>
+        <span class="node end">②上传<span class="en" lang="en">Upload</span><small>自动校验 · auto verify</small></span>
+      </div>
+      <figure>
+        <a href="images/tool-upload.png" target="_blank"><img src="images/tool-upload.png" alt="上传云端页 / Upload to cloud tab"></a>
+        <figcaption>↑ 上传页：底部显示「选中N段 | 总大小X GB」，上传前就知道要传多少。
+          <span class="en" lang="en">Upload tab: the bottom shows "N selected | total X GB", so you know the size before uploading.</span></figcaption>
+      </figure>
+      <ul class="clean">
+        <li><b>本机删了、只在硬盘上的也能传</b>：插上移动硬盘 / U 盘再扫描，硬盘里同名的当天文件夹会一起列出来，「来源」列显示来自本机还是哪块硬盘，两边都有的只传一份。上传完成前不要拔硬盘。
+          <span class="en" lang="en"><b>Data that is only on a drive (already deleted locally) can be uploaded too</b>: plug in the external drive / USB stick and scan; the same-name day folder on the drive is listed as well. The "来源 / Source" column shows whether each recording comes from this computer or which drive; recordings found in both places are uploaded only once. Do not unplug the drive until the upload is finished.</span></li>
+        <li><b>上传前显示选中总大小</b>。
+          <span class="en" lang="en"><b>The total size of the selection is shown before uploading.</b></span></li>
+        <li><b>去重</b>：云端已有的标「已存在」，默认跳过只传新的（也可覆盖）。
+          <span class="en" lang="en"><b>Deduplication</b>: recordings already in the cloud are marked "已存在 / exists" and skipped by default, so only new ones are uploaded (you can choose to overwrite).</span></li>
+        <li>云端当天文件夹：已有就传进去，没有就新建（命名 <code class="inline">EU2-日期Highspeed/lowspeed</code>）。
+          <span class="en" lang="en">Day folder in the cloud: uploads into it if it exists, creates it if not (named <code class="inline">EU2-&lt;date&gt;Highspeed/Lowspeed</code>).</span></li>
+        <li>大批量传可用 <b>⏹停止</b> 中断，已传的不会重复。
+          <span class="en" lang="en">Large uploads can be interrupted with <b>⏹ 停止 / Stop</b>; files already uploaded are not uploaded again.</span></li>
+      </ul>
+    </div>
+  </section>
+
+  <!-- 常见问题 / FAQ -->
+  <section id="faq">
+    <h2>常见问题<span class="en" lang="en">FAQ</span></h2>
+    <div class="card">
+      <table>
+        <tr><th>现象 <span class="en" lang="en">/ Symptom</span></th><th>原因 / 解决 <span class="en" lang="en">/ Cause / Fix</span></th></tr>
+        <tr><td>上传报 403 / 列不出云端<span class="en" lang="en">Upload fails with 403 / cloud cannot be listed</span></td><td>凭证角色错了。必须 <b>Writer</b>，不能 Object Writer。重建 Writer 凭证。<span class="en" lang="en">Wrong credential role. It must be <b>Writer</b>, not Object Writer. Create a new Writer credential.</span></td></tr>
+        <tr><td>「测试云端连接」失败<span class="en" lang="en">"Test cloud connection" fails</span></td><td>检查 access_key / secret_key / 端点 / 桶名；网络是否正常。<span class="en" lang="en">Check access_key / secret_key / endpoint / bucket name, and that the network works.</span></td></tr>
+        <tr><td>找不到 rclone<span class="en" lang="en">rclone not found</span></td><td>设置页填对「rclone 路径」，或按本页命令安装。<span class="en" lang="en">Set the correct "rclone 路径 / rclone path" on the Settings tab, or install it with the commands on this page.</span></td></tr>
+        <tr><td>备份「硬盘无效」<span class="en" lang="en">"Invalid drive" when backing up</span></td><td>插好硬盘，点「检测」或「浏览」选目录。<span class="en" lang="en">Plug in the drive, then click "检测 / Detect" or "浏览… / Browse…" to pick the folder.</span></td></tr>
+        <tr><td>整理后某段没被移动<span class="en" lang="en">A recording was not moved after organizing</span></td><td>它可能正在录制（跳过），或数据异常（标黄）。处理后再整理。<span class="en" lang="en">It may still be recording (skipped), or have a problem (highlighted yellow). Fix that, then organize again.</span></td></tr>
+      </table>
+      <div class="callout danger"><p class="t">🔒 安全须知 <span class="en" lang="en" style="display:inline">/ Safety notes</span></p>
+        <p>全程无自动删除；云端只用 Writer 写权限，不用管理员；密钥只存本机，不要外发。
+          <span class="en" lang="en">Nothing is ever deleted automatically; use only the Writer role for the cloud, never administrator access; keep the keys on your own computer and never share them.</span></p></div>
+    </div>
+  </section>
+
+</main>
+
+<footer>内部作业指引 · 含登录凭据相关说明，请仅在内部电脑查看<br>
+  <span lang="en">Internal work instructions · contains information about login credentials; view only on internal computers</span><br>
+  版本更新内容：工具右下角「更新记录 / Changelog」，或同目录的 <a href="CHANGELOG.md">CHANGELOG.md</a><br>
+  <span lang="en">What changed in each version: the "更新记录 / Changelog" button (bottom right of the tool), or <a href="CHANGELOG.md">CHANGELOG.md</a> in the same folder</span></footer>
+
+<script>
+function cp(id,btn){
+  const t=document.getElementById(id).innerText;
+  navigator.clipboard.writeText(t).then(()=>{const o=btn.innerText;btn.innerText='已复制 / Copied ✓';setTimeout(()=>btn.innerText=o,1500)});
+}
+</script>
+</body>
+</html>

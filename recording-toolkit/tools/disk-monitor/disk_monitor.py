@@ -12,6 +12,20 @@
 
 只读取空间信息，不会删除或移动任何文件。
 依赖：Python3 + PyQt5；提醒使用 Ubuntu 自带的 notify-send / paplay。
+
+Disk Space Monitor (disk-monitor)
+
+A small standalone program, independent of the Recording Data Manager:
+  - Shows the free space of the disk holding the recording data
+    (by default the system disk that contains ~/Data), live
+  - Estimates the write speed and "time until full" from the last 2 minutes
+  - Plots free space over the last 30 minutes
+  - When free space drops below a threshold, or the disk will soon be full at
+    the current rate: desktop notification + sound + window changes colour
+  - Also shows RAM usage and the free space of any plugged-in external drives
+
+It only reads space information; it never deletes or moves any file.
+Requires Python 3 + PyQt5; alerts use notify-send / paplay that ship with Ubuntu.
 """
 
 import collections
@@ -27,24 +41,29 @@ import time
 from PyQt5 import QtCore, QtGui, QtNetwork, QtWidgets
 
 APP_NAME = "disk-monitor"
-APP_TITLE = "磁盘空间监控"
+APP_TITLE = "磁盘空间监控 / Disk Space Monitor"
 HOME = os.path.expanduser("~")
 CONFIG_DIR = os.path.join(HOME, ".config", APP_NAME)
 CONFIG_FILE = os.path.join(CONFIG_DIR, "config.json")
 AUTOSTART_FILE = os.path.join(HOME, ".config", "autostart", APP_NAME + ".desktop")
 SCRIPT_PATH = os.path.abspath(__file__)
 
-SAMPLE_MS = 2000             # 采样间隔（毫秒）
-HISTORY_SECONDS = 30 * 60    # 曲线显示最近 30 分钟
-RATE_WINDOW = 120            # 用最近 2 分钟的变化估算写入速度
-MIN_RATE_SPAN = 20           # 至少积累 20 秒数据才开始估算
-WRITING_BPS = 1024 ** 2      # 低于 1 MB/s 视为"没有在写入"
-LEVEL_DROP_DELAY = 60        # 级别降低需持续 60 秒才算解除，避免在阈值附近反复提醒
-EXT_POLL_SECONDS = 10        # 移动硬盘信息刷新间隔
+SAMPLE_MS = 2000             # 采样间隔（毫秒） / sampling interval (ms)
+HISTORY_SECONDS = 30 * 60    # 曲线显示最近 30 分钟 / chart shows the last 30 minutes
+RATE_WINDOW = 120            # 用最近 2 分钟的变化估算写入速度 / estimate write speed from the last 2 minutes
+MIN_RATE_SPAN = 20           # 至少积累 20 秒数据才开始估算 / need at least 20 s of data before estimating
+WRITING_BPS = 1024 ** 2      # 低于 1 MB/s 视为"没有在写入" / below 1 MB/s counts as "not writing"
+# 级别降低需持续 60 秒才算解除，避免在阈值附近反复提醒
+# A lower level must last 60 s before it counts, to avoid repeated alerts near a threshold
+LEVEL_DROP_DELAY = 60
+EXT_POLL_SECONDS = 10        # 移动硬盘信息刷新间隔 / external drive refresh interval (s)
 GIB = 1024 ** 3
 
+SNOOZE_TEXT = "10 分钟内不再重复提醒\nSnooze 10 min"
+SNOOZED_TEXT = "已暂停重复提醒（10 分钟）\nSnoozed (10 min)"
+
 ICON_CANDIDATES = [
-    os.path.join(HOME, ".local", "share", "recording-tools", "icons", "disk-monitor.png"),  # 录制工具合集自带
+    os.path.join(HOME, ".local", "share", "recording-tools", "icons", "disk-monitor.png"),  # 录制工具合集自带 / shipped with the Recording Toolkit
     "/usr/share/icons/Yaru/256x256/apps/org.gnome.baobab.png",
     "/usr/share/icons/Yaru/256x256/devices/drive-harddisk.png",
 ]
@@ -56,7 +75,7 @@ FG = {OK: "#2e7d32", WARN: "#e65100", CRIT: "#c62828"}
 BG = {OK: "#e8f5e9", WARN: "#fff3e0", CRIT: "#ffebee"}
 
 
-# ---------------- 配置 ----------------
+# ---------------- 配置 / Config ----------------
 def default_watch_path():
     p = os.path.join(HOME, "Data")
     return p if os.path.isdir(p) else HOME
@@ -64,11 +83,11 @@ def default_watch_path():
 
 DEFAULTS = {
     "watch_path": default_watch_path(),
-    "warn_gb": 50,         # 剩余少于此值 → 警告
-    "crit_gb": 20,         # 剩余少于此值 → 紧急
-    "warn_minutes": 60,    # 按当前速度预计这么多分钟内写满 → 警告
-    "crit_minutes": 20,    # 按当前速度预计这么多分钟内写满 → 紧急
-    "repeat_minutes": 3,   # 紧急状态且仍在写入时，每隔几分钟重复提醒
+    "warn_gb": 50,         # 剩余少于此值 → 警告 / free space below this → warning
+    "crit_gb": 20,         # 剩余少于此值 → 紧急 / free space below this → critical
+    "warn_minutes": 60,    # 按当前速度预计这么多分钟内写满 → 警告 / full within this many minutes → warning
+    "crit_minutes": 20,    # 按当前速度预计这么多分钟内写满 → 紧急 / full within this many minutes → critical
+    "repeat_minutes": 3,   # 紧急状态且仍在写入时，每隔几分钟重复提醒 / repeat interval while critical and still writing
     "sound": True,
     "on_top": False,
 }
@@ -88,6 +107,7 @@ def load_config():
 
 def save_config(cfg):
     # 磁盘写满时保存可能失败，忽略即可，不影响监控
+    # Saving may fail when the disk is full; ignore it, monitoring is unaffected
     try:
         os.makedirs(CONFIG_DIR, exist_ok=True)
         tmp = CONFIG_FILE + ".tmp"
@@ -128,9 +148,13 @@ def app_icon_path():
     return None
 
 
-# ---------------- 读取空间 / 内存 ----------------
+# ---------------- 读取空间 / 内存 · Disk space / memory ----------------
 def disk_usage(path):
-    """返回 (总容量, 已用, 可用) 字节，口径与 df 一致（可用不含 root 保留空间）。"""
+    """返回 (总容量, 已用, 可用) 字节，口径与 df 一致（可用不含 root 保留空间）。
+
+    Return (total, used, available) in bytes, matching df (available excludes
+    the root-reserved blocks).
+    """
     st = os.statvfs(path)
     total = st.f_blocks * st.f_frsize
     used = (st.f_blocks - st.f_bfree) * st.f_frsize
@@ -146,7 +170,10 @@ def mount_point(path):
 
 
 def memory_info():
-    """返回 (总内存, 已用内存) 字节；已用 = 总量 - 可用。"""
+    """返回 (总内存, 已用内存) 字节；已用 = 总量 - 可用。
+
+    Return (total, used) memory in bytes; used = total - available.
+    """
     info = {}
     try:
         with open("/proc/meminfo", encoding="ascii") as f:
@@ -166,7 +193,10 @@ def _unescape_mount(s):
 
 
 def removable_mounts():
-    """已挂载的 USB 移动硬盘: [(挂载点, 设备路径)]"""
+    """已挂载的 USB 移动硬盘: [(挂载点, 设备路径)]
+
+    Mounted USB external drives: [(mount point, device path)]
+    """
     user = os.environ.get("USER") or os.path.basename(HOME)
     prefix = f"/media/{user}/"
     result, seen = [], set()
@@ -202,7 +232,11 @@ def device_label(dev):
 
 
 class ExternalDrivePoller(threading.Thread):
-    """在后台线程读取移动硬盘信息：USB 设备异常时 statvfs 可能卡住，不能让它拖住界面。"""
+    """在后台线程读取移动硬盘信息：USB 设备异常时 statvfs 可能卡住，不能让它拖住界面。
+
+    Reads external drive info in a background thread: statvfs can hang on a
+    misbehaving USB device, and that must not freeze the UI.
+    """
 
     def __init__(self):
         super().__init__(daemon=True)
@@ -227,9 +261,12 @@ class ExternalDrivePoller(threading.Thread):
             return list(self._latest)
 
 
-# ---------------- 格式化 ----------------
+# ---------------- 格式化 / Formatting ----------------
 def human(n):
-    """格式化容量，向下取整：剩余空间宁可少报，不能多报。"""
+    """格式化容量，向下取整：剩余空间宁可少报，不能多报。
+
+    Format a size, rounding down: better to under-report free space than over-report it.
+    """
     gb = n / GIB
 
     def floor(v, d):
@@ -256,16 +293,29 @@ def fmt_minutes(m):
     return f"约 {h} 小时 {mm} 分钟" if mm else f"约 {h} 小时"
 
 
+def fmt_minutes_en(m):
+    """fmt_minutes 的英文版 / English version of fmt_minutes."""
+    m = int(round(m))
+    if m < 1:
+        return "less than 1 min"
+    if m < 90:
+        return f"about {m} min"
+    h, mm = divmod(m, 60)
+    if h >= 48:
+        return f"about {h // 24} days"
+    return f"about {h} h {mm} min" if mm else f"about {h} h"
+
+
 def short_path(p):
     return "~" + p[len(HOME):] if p == HOME or p.startswith(HOME + "/") else p
 
 
-# ---------------- 曲线 ----------------
+# ---------------- 曲线 / Trend chart ----------------
 class TrendChart(QtWidgets.QWidget):
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setMinimumHeight(150)
-        self.points = []          # [(距现在的秒数, 剩余 GB)]
+        self.points = []          # [(距现在的秒数, 剩余 GB)] / [(seconds ago, free GB)]
         self.warn_gb = 50
         self.crit_gb = 20
         self.color = QtGui.QColor(FG[OK])
@@ -296,7 +346,7 @@ class TrendChart(QtWidgets.QWidget):
         def x(age):
             return r.right() - min(age, HISTORY_SECONDS) / HISTORY_SECONDS * r.width()
 
-        # 网格与刻度
+        # 网格与刻度 / grid and axis labels
         p.setPen(QtGui.QPen(grid, 1))
         for v in (0, top / 2, top):
             yy = y(v)
@@ -306,19 +356,20 @@ class TrendChart(QtWidgets.QWidget):
             p.drawText(QtCore.QRectF(0, y(v) - fm.height() / 2, r.left() - 6, fm.height()),
                        QtCore.Qt.AlignRight | QtCore.Qt.AlignVCenter, f"{v:.0f} GB")
         p.drawText(QtCore.QRectF(r.left(), r.bottom() + 2, r.width(), fm.height()),
-                   QtCore.Qt.AlignLeft, "30 分钟前")
+                   QtCore.Qt.AlignLeft, "30 分钟前 / 30 min ago")
         p.drawText(QtCore.QRectF(r.left(), r.bottom() + 2, r.width(), fm.height()),
-                   QtCore.Qt.AlignRight, "现在")
+                   QtCore.Qt.AlignRight, "现在 / Now")
 
-        # 阈值线
-        for val, col, name in ((self.warn_gb, FG[WARN], "警告"), (self.crit_gb, FG[CRIT], "紧急")):
+        # 阈值线 / threshold lines
+        for val, col, name in ((self.warn_gb, FG[WARN], "警告 / Warning"),
+                               (self.crit_gb, FG[CRIT], "紧急 / Critical")):
             if val < top:
                 pen = QtGui.QPen(QtGui.QColor(col), 1, QtCore.Qt.DashLine)
                 p.setPen(pen)
                 p.drawLine(QtCore.QPointF(r.left(), y(val)), QtCore.QPointF(r.right(), y(val)))
                 p.drawText(QtCore.QPointF(r.left() + 4, y(val) - 3), f"{name} {val} GB")
 
-        # 剩余空间曲线
+        # 剩余空间曲线 / free-space curve
         if len(self.points) >= 2:
             line = QtGui.QPainterPath()
             line.moveTo(x(self.points[0][0]), y(self.points[0][1]))
@@ -336,21 +387,21 @@ class TrendChart(QtWidgets.QWidget):
         p.end()
 
 
-# ---------------- 设置对话框 ----------------
+# ---------------- 设置对话框 / Settings dialog ----------------
 class SettingsDialog(QtWidgets.QDialog):
     def __init__(self, cfg, parent=None):
         super().__init__(parent)
-        self.setWindowTitle("设置 - " + APP_TITLE)
+        self.setWindowTitle("设置 / Settings - " + APP_TITLE)
         self.cfg = dict(cfg)
         form = QtWidgets.QFormLayout()
 
         self.path_edit = QtWidgets.QLineEdit(cfg["watch_path"])
-        browse = QtWidgets.QPushButton("浏览…")
+        browse = QtWidgets.QPushButton("浏览… / Browse…")
         browse.clicked.connect(self._browse)
         row = QtWidgets.QHBoxLayout()
         row.addWidget(self.path_edit)
         row.addWidget(browse)
-        form.addRow("监控的目录：", row)
+        form.addRow("监控的目录\nFolder to watch:", row)
 
         def spin(val, lo, hi, suffix):
             s = QtWidgets.QSpinBox()
@@ -361,26 +412,26 @@ class SettingsDialog(QtWidgets.QDialog):
 
         self.warn_gb = spin(cfg["warn_gb"], 1, 5000, " GB")
         self.crit_gb = spin(cfg["crit_gb"], 1, 5000, " GB")
-        self.warn_min = spin(cfg["warn_minutes"], 1, 1440, " 分钟")
-        self.crit_min = spin(cfg["crit_minutes"], 1, 1440, " 分钟")
-        self.repeat = spin(cfg["repeat_minutes"], 1, 60, " 分钟")
-        form.addRow("剩余少于此值 → 警告：", self.warn_gb)
-        form.addRow("剩余少于此值 → 紧急：", self.crit_gb)
-        form.addRow("预计这么久内写满 → 警告：", self.warn_min)
-        form.addRow("预计这么久内写满 → 紧急：", self.crit_min)
-        form.addRow("紧急时重复提醒间隔：", self.repeat)
+        self.warn_min = spin(cfg["warn_minutes"], 1, 1440, " 分钟 / min")
+        self.crit_min = spin(cfg["crit_minutes"], 1, 1440, " 分钟 / min")
+        self.repeat = spin(cfg["repeat_minutes"], 1, 60, " 分钟 / min")
+        form.addRow("剩余少于此值 → 警告\nWarning when free space below:", self.warn_gb)
+        form.addRow("剩余少于此值 → 紧急\nCritical when free space below:", self.crit_gb)
+        form.addRow("预计这么久内写满 → 警告\nWarning when full within:", self.warn_min)
+        form.addRow("预计这么久内写满 → 紧急\nCritical when full within:", self.crit_min)
+        form.addRow("紧急时重复提醒间隔\nRepeat critical alert every:", self.repeat)
 
-        self.sound = QtWidgets.QCheckBox("提醒时播放提示音")
+        self.sound = QtWidgets.QCheckBox("提醒时播放提示音 / Play a sound with alerts")
         self.sound.setChecked(bool(cfg["sound"]))
-        self.autostart = QtWidgets.QCheckBox("开机登录后自动启动本程序")
+        self.autostart = QtWidgets.QCheckBox("开机登录后自动启动本程序 / Start automatically after login")
         self.autostart.setChecked(autostart_enabled())
         form.addRow(self.sound)
         form.addRow(self.autostart)
 
         buttons = QtWidgets.QDialogButtonBox(QtWidgets.QDialogButtonBox.Ok |
                                              QtWidgets.QDialogButtonBox.Cancel)
-        buttons.button(QtWidgets.QDialogButtonBox.Ok).setText("保存")
-        buttons.button(QtWidgets.QDialogButtonBox.Cancel).setText("取消")
+        buttons.button(QtWidgets.QDialogButtonBox.Ok).setText("保存 / Save")
+        buttons.button(QtWidgets.QDialogButtonBox.Cancel).setText("取消 / Cancel")
         buttons.accepted.connect(self._accept)
         buttons.rejected.connect(self.reject)
         lay = QtWidgets.QVBoxLayout(self)
@@ -388,20 +439,26 @@ class SettingsDialog(QtWidgets.QDialog):
         lay.addWidget(buttons)
 
     def _browse(self):
-        d = QtWidgets.QFileDialog.getExistingDirectory(self, "选择要监控的目录", self.path_edit.text())
+        d = QtWidgets.QFileDialog.getExistingDirectory(
+            self, "选择要监控的目录 / Choose the folder to watch", self.path_edit.text())
         if d:
             self.path_edit.setText(d)
 
     def _accept(self):
         path = os.path.expanduser(self.path_edit.text().strip())
         if not os.path.isdir(path):
-            QtWidgets.QMessageBox.warning(self, APP_TITLE, "目录不存在，请重新选择。")
+            QtWidgets.QMessageBox.warning(self, APP_TITLE, "目录不存在，请重新选择。\n"
+                                                           "The folder does not exist. Please choose another one.")
             return
         if self.crit_gb.value() >= self.warn_gb.value():
-            QtWidgets.QMessageBox.warning(self, APP_TITLE, "\"紧急\"的空间阈值要小于\"警告\"的阈值。")
+            QtWidgets.QMessageBox.warning(self, APP_TITLE, "\"紧急\"的空间阈值要小于\"警告\"的阈值。\n"
+                                                           "The \"critical\" space threshold must be lower "
+                                                           "than the \"warning\" one.")
             return
         if self.crit_min.value() >= self.warn_min.value():
-            QtWidgets.QMessageBox.warning(self, APP_TITLE, "\"紧急\"的时间阈值要小于\"警告\"的阈值。")
+            QtWidgets.QMessageBox.warning(self, APP_TITLE, "\"紧急\"的时间阈值要小于\"警告\"的阈值。\n"
+                                                           "The \"critical\" time threshold must be lower "
+                                                           "than the \"warning\" one.")
             return
         self.cfg.update({
             "watch_path": path,
@@ -416,14 +473,14 @@ class SettingsDialog(QtWidgets.QDialog):
         self.accept()
 
 
-# ---------------- 主窗口 ----------------
+# ---------------- 主窗口 / Main window ----------------
 class MonitorWindow(QtWidgets.QWidget):
     def __init__(self, cfg):
         super().__init__()
         self.cfg = cfg
         self.samples = collections.deque(maxlen=HISTORY_SECONDS * 1000 // SAMPLE_MS + 5)
         self.level = OK
-        self.alert_level = OK      # 已经提醒过的最高级别
+        self.alert_level = OK      # 已经提醒过的最高级别 / highest level already alerted
         self.lower_since = None
         self.last_alert = 0.0
         self.snooze_until = 0.0
@@ -441,16 +498,17 @@ class MonitorWindow(QtWidgets.QWidget):
         self.timer.start(SAMPLE_MS)
         self.tick()
 
-    # ---- 界面 ----
+    # ---- 界面 / UI ----
     def _build_ui(self):
         self.setWindowTitle(APP_TITLE)
-        self.resize(480, 640)
-        self.setMinimumSize(440, 600)
+        self.resize(500, 720)
+        self.setMinimumSize(480, 640)
         lay = QtWidgets.QVBoxLayout(self)
         lay.setContentsMargins(16, 14, 16, 14)
         lay.setSpacing(8)
 
         self.where_lbl = QtWidgets.QLabel()
+        self.where_lbl.setWordWrap(True)
         self.where_lbl.setStyleSheet("color: palette(mid);")
         lay.addWidget(self.where_lbl)
 
@@ -497,13 +555,13 @@ class MonitorWindow(QtWidgets.QWidget):
         lay.addWidget(self.ext_lbl)
 
         row = QtWidgets.QHBoxLayout()
-        self.snooze_btn = QtWidgets.QPushButton("10 分钟内不再重复提醒")
+        self.snooze_btn = QtWidgets.QPushButton(SNOOZE_TEXT)
         self.snooze_btn.clicked.connect(self._snooze)
         self.snooze_btn.hide()
-        self.top_chk = QtWidgets.QCheckBox("窗口置顶")
+        self.top_chk = QtWidgets.QCheckBox("窗口置顶 / On top")
         self.top_chk.setChecked(bool(self.cfg["on_top"]))
         self.top_chk.toggled.connect(self._apply_on_top)
-        settings_btn = QtWidgets.QPushButton("设置…")
+        settings_btn = QtWidgets.QPushButton("设置… / Settings…")
         settings_btn.clicked.connect(self._open_settings)
         row.addWidget(self.snooze_btn)
         row.addStretch(1)
@@ -528,12 +586,12 @@ class MonitorWindow(QtWidgets.QWidget):
             save_config(self.cfg)
             if path_changed:
                 self.samples.clear()
-            self.alert_level = OK          # 阈值变了，重新评估是否需要提醒
+            self.alert_level = OK          # 阈值变了，重新评估是否需要提醒 / thresholds changed: re-evaluate alerts
             self.tick()
 
     def _snooze(self):
         self.snooze_until = time.monotonic() + 10 * 60
-        self.snooze_btn.setText("已暂停重复提醒（10 分钟）")
+        self.snooze_btn.setText(SNOOZED_TEXT)
         self.snooze_btn.setEnabled(False)
 
     def bring_to_front(self):
@@ -543,9 +601,13 @@ class MonitorWindow(QtWidgets.QWidget):
         self.raise_()
         self.activateWindow()
 
-    # ---- 计算 ----
+    # ---- 计算 / Calculations ----
     def write_rate(self):
-        """最近约 2 分钟内的平均写入速度（字节/秒，正数 = 空间在减少）；数据不足返回 None。"""
+        """最近约 2 分钟内的平均写入速度（字节/秒，正数 = 空间在减少）；数据不足返回 None。
+
+        Average write speed over roughly the last 2 minutes (bytes/s, positive =
+        free space shrinking); None if there is not enough data yet.
+        """
         if len(self.samples) < 2:
             return None
         t_now, f_now = self.samples[-1]
@@ -566,7 +628,7 @@ class MonitorWindow(QtWidgets.QWidget):
                 lvl = max(lvl, WARN)
         return lvl
 
-    # ---- 定时刷新 ----
+    # ---- 定时刷新 / Periodic refresh ----
     def tick(self):
         now = time.monotonic()
         path = self.cfg["watch_path"]
@@ -574,7 +636,8 @@ class MonitorWindow(QtWidgets.QWidget):
             total, used, avail = disk_usage(path)
             mnt = mount_point(path)
         except OSError as e:
-            self.where_lbl.setText(f"无法读取 {short_path(path)}：{e.strerror}")
+            self.where_lbl.setText(f"无法读取 {short_path(path)}：{e.strerror}\n"
+                                   f"Cannot read {short_path(path)}: {e.strerror}")
             return
         self.samples.append((now, avail))
 
@@ -587,21 +650,31 @@ class MonitorWindow(QtWidgets.QWidget):
         self._handle_alerts(now, avail, writing, ttf_min)
 
     def _reason(self, avail, ttf_min):
+        """返回 (中文原因, 英文原因)；没有原因时为 ("", "")。
+
+        Return (Chinese reason, English reason); ("", "") when there is none.
+        """
         gb = avail / GIB
         if gb < self.cfg["crit_gb"]:
-            return f"剩余已低于 {self.cfg['crit_gb']} GB"
+            return (f"剩余已低于 {self.cfg['crit_gb']} GB",
+                    f"less than {self.cfg['crit_gb']} GB left")
         if ttf_min is not None and ttf_min < self.cfg["crit_minutes"]:
-            return f"按当前写入速度，{fmt_minutes(ttf_min)}后写满"
+            return (f"按当前写入速度，{fmt_minutes(ttf_min)}后写满",
+                    f"full in {fmt_minutes_en(ttf_min)} at the current write speed")
         if gb < self.cfg["warn_gb"]:
-            return f"剩余已低于 {self.cfg['warn_gb']} GB"
+            return (f"剩余已低于 {self.cfg['warn_gb']} GB",
+                    f"less than {self.cfg['warn_gb']} GB left")
         if ttf_min is not None and ttf_min < self.cfg["warn_minutes"]:
-            return f"按当前写入速度，{fmt_minutes(ttf_min)}后写满"
-        return ""
+            return (f"按当前写入速度，{fmt_minutes(ttf_min)}后写满",
+                    f"full in {fmt_minutes_en(ttf_min)} at the current write speed")
+        return "", ""
 
     def _update_ui(self, now, total, used, avail, mnt, rate, writing, ttf_min):
         lvl = self.level
-        disk_name = "系统盘" if mnt == "/" else "硬盘"
-        self.where_lbl.setText(f"录制数据目录 {short_path(self.cfg['watch_path'])} 所在{disk_name}（{mnt}）剩余空间")
+        disk_name, disk_name_en = ("系统盘", "system disk") if mnt == "/" else ("硬盘", "disk")
+        watch = short_path(self.cfg['watch_path'])
+        self.where_lbl.setText(f"录制数据目录 {watch} 所在{disk_name}（{mnt}）剩余空间\n"
+                               f"Free space on the {disk_name_en} ({mnt}) holding the recording folder {watch}")
         self.free_lbl.setText(human(avail))
         self.free_lbl.setStyleSheet(f"color: {FG[lvl]};")
 
@@ -610,32 +683,42 @@ class MonitorWindow(QtWidgets.QWidget):
         self.bar.setStyleSheet(
             "QProgressBar { border: 1px solid #b0b0b0; border-radius: 4px; background: #eeeeee; }"
             f"QProgressBar::chunk {{ background: {FG[lvl]}; border-radius: 3px; }}")
-        self.total_lbl.setText(f"已用 {pct * 100:.0f}%　·　共 {human(total)}")
+        self.total_lbl.setText(f"已用 / Used {pct * 100:.0f}%　·　共 / Total {human(total)}")
 
-        reason = self._reason(avail, ttf_min)
+        reason, reason_en = self._reason(avail, ttf_min)
         if lvl == CRIT:
             msg = "⛔ 空间即将写满：请立即停止录制，先备份并清理数据！"
+            msg_en = "Disk almost full: stop recording now, then back up and clear data!"
         elif lvl == WARN:
             msg = "⚠ 剩余空间偏低：录完当前这段后，请尽快备份"
+            msg_en = "Free space is low: back up soon after the current recording"
         else:
             msg = "✅ 空间充足"
+            msg_en = "Plenty of free space"
         if reason:
             msg += f"\n（{reason}）"
-        self.banner.setText(msg)
+            msg_en += f"\n({reason_en})"
+        self.banner.setText(msg + "\n" + msg_en)
         self.banner.setStyleSheet(
             f"background: {BG[lvl]}; color: {FG[lvl]}; border: 1px solid {FG[lvl]};"
             "border-radius: 6px; padding: 8px 10px;")
 
         if rate is None:
-            self.rate_lbl.setText("写入速度：正在测量…（约 20 秒后显示）")
+            self.rate_lbl.setText("写入速度：正在测量…（约 20 秒后显示）\n"
+                                  "Write speed: measuring… (shown after about 20 s)")
         elif writing:
             gb_min = rate * 60 / GIB
-            self.rate_lbl.setText(f"写入速度：{gb_min:.2f} GB/分钟（{rate / 1024 ** 2:.0f} MB/s）\n"
-                                  f"按此速度，预计{fmt_minutes(ttf_min)}后写满")
+            mb_s = rate / 1024 ** 2
+            self.rate_lbl.setText(f"写入速度：{gb_min:.2f} GB/分钟（{mb_s:.0f} MB/s）\n"
+                                  f"按此速度，预计{fmt_minutes(ttf_min)}后写满\n"
+                                  f"Write speed: {gb_min:.2f} GB/min ({mb_s:.0f} MB/s)\n"
+                                  f"At this speed the disk will be full in {fmt_minutes_en(ttf_min)}")
         elif rate < -WRITING_BPS:
-            self.rate_lbl.setText("写入速度：空间在增加（正在清理或移走数据）")
+            self.rate_lbl.setText("写入速度：空间在增加（正在清理或移走数据）\n"
+                                  "Write speed: free space is increasing (data is being cleared or moved)")
         else:
-            self.rate_lbl.setText("写入速度：当前没有在写入")
+            self.rate_lbl.setText("写入速度：当前没有在写入\n"
+                                  "Write speed: nothing is being written")
 
         points = [(now - t, f / GIB) for t, f in self.samples]
         self.chart.set_data(points, self.cfg["warn_gb"], self.cfg["crit_gb"], FG[lvl])
@@ -643,25 +726,27 @@ class MonitorWindow(QtWidgets.QWidget):
         mem = memory_info()
         if mem:
             mt, mu = mem
-            self.mem_lbl.setText(f"内存（RAM）：已用 {human(mu)} / {human(mt)}（{mu / mt * 100:.0f}%）")
+            self.mem_lbl.setText(f"内存 / Memory (RAM)：已用 / Used {human(mu)} / {human(mt)}"
+                                 f"（{mu / mt * 100:.0f}%）")
         drives = self.ext.get()
         if drives:
             self.ext_lbl.setText("\n".join(
-                f"移动硬盘{'（' + lbl + '）' if lbl else ''}：剩余 {human(a)} / {human(t)}"
+                f"移动硬盘 / External drive{'（' + lbl + '）' if lbl else ''}："
+                f"剩余 / Free {human(a)} / {human(t)}"
                 for lbl, t, a in drives))
         else:
-            self.ext_lbl.setText("移动硬盘：未检测到")
+            self.ext_lbl.setText("移动硬盘 / External drive：未检测到 / Not detected")
 
         prefix = {CRIT: "⛔ ", WARN: "⚠ ", OK: ""}[lvl]
-        self.setWindowTitle(f"{prefix}剩余 {human(avail)} - {APP_TITLE}")
+        self.setWindowTitle(f"{prefix}剩余 / Free {human(avail)} - {APP_TITLE}")
 
         show_snooze = lvl == CRIT and writing
         if not show_snooze or now >= self.snooze_until:
-            self.snooze_btn.setText("10 分钟内不再重复提醒")
+            self.snooze_btn.setText(SNOOZE_TEXT)
             self.snooze_btn.setEnabled(True)
         self.snooze_btn.setVisible(show_snooze)
 
-    # ---- 提醒 ----
+    # ---- 提醒 / Alerts ----
     def _handle_alerts(self, now, avail, writing, ttf_min):
         lvl = self.level
         if lvl < self.alert_level:
@@ -681,14 +766,18 @@ class MonitorWindow(QtWidgets.QWidget):
 
     def _fire_alert(self, lvl, avail, ttf_min):
         self.last_alert = time.monotonic()
-        reason = self._reason(avail, ttf_min)
+        reason, reason_en = self._reason(avail, ttf_min)
         if lvl == CRIT:
-            title = "⛔ 系统盘空间即将写满"
-            body = f"剩余 {human(avail)}（{reason}）。\n请立即停止录制，先备份并清理数据！"
+            title = "⛔ 系统盘空间即将写满 / System disk almost full"
+            body = (f"剩余 {human(avail)}（{reason}）。\n请立即停止录制，先备份并清理数据！\n"
+                    f"{human(avail)} left ({reason_en}).\n"
+                    "Stop recording now, then back up and clear data!")
             urgency, sound = "critical", SOUND_CRIT
         else:
-            title = "⚠ 系统盘剩余空间偏低"
-            body = f"剩余 {human(avail)}（{reason}）。\n录完当前这段后请尽快备份，避免写满导致系统无法启动。"
+            title = "⚠ 系统盘剩余空间偏低 / System disk space low"
+            body = (f"剩余 {human(avail)}（{reason}）。\n录完当前这段后请尽快备份，避免写满导致系统无法启动。\n"
+                    f"{human(avail)} left ({reason_en}).\n"
+                    "Back up soon after the current recording; a full disk can stop the system from booting.")
             urgency, sound = "normal", SOUND_WARN
         args = ["-u", urgency, "-a", APP_TITLE]
         icon = app_icon_path()
@@ -702,7 +791,9 @@ class MonitorWindow(QtWidgets.QWidget):
 
     def closeEvent(self, event):
         reply = QtWidgets.QMessageBox.question(
-            self, APP_TITLE, "关闭后将不再监控磁盘空间，也不会再提醒。\n确定要关闭吗？",
+            self, APP_TITLE, "关闭后将不再监控磁盘空间，也不会再提醒。\n确定要关闭吗？\n\n"
+                             "Once closed, disk space is no longer monitored and no alerts are shown.\n"
+                             "Close anyway?",
             QtWidgets.QMessageBox.Yes | QtWidgets.QMessageBox.No, QtWidgets.QMessageBox.No)
         if reply == QtWidgets.QMessageBox.Yes:
             event.accept()
@@ -710,11 +801,13 @@ class MonitorWindow(QtWidgets.QWidget):
             event.ignore()
 
 
-# ---------------- 入口 ----------------
+# ---------------- 入口 / Entry point ----------------
 def main():
     signal.signal(signal.SIGINT, signal.SIG_DFL)
     # Wayland 下 Qt5 无法"窗口置顶"，也无法把窗口调到最前面；
     # 改用 XWayland(xcb) 运行，这两个功能才有效
+    # Under Wayland, Qt5 can neither keep a window on top nor raise it;
+    # run via XWayland (xcb) so both features work
     if os.environ.get("XDG_SESSION_TYPE") == "wayland" and "QT_QPA_PLATFORM" not in os.environ:
         os.environ["QT_QPA_PLATFORM"] = "xcb"
     QtWidgets.QApplication.setAttribute(QtCore.Qt.AA_EnableHighDpiScaling, True)
@@ -723,6 +816,7 @@ def main():
     app.setDesktopFileName(APP_NAME)
 
     # 只允许运行一个：再次双击时把已打开的窗口调到前面
+    # Single instance only: launching again brings the open window to the front
     server_name = f"{APP_NAME}-{os.getuid()}"
     sock = QtNetwork.QLocalSocket()
     sock.connectToServer(server_name)
