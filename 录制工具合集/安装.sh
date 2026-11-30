@@ -206,8 +206,22 @@ install_file() {   # 源文件 目标文件
 }
 
 find_in_home() {   # 在家目录里找厂商软件（跳过隐藏文件夹、snap、旧版备份），多个时取版本号最大的
+    # 按路径里的版本号（如 XMT2-4.0.0.0 里的 4.0.0.0）比大小，不按整条路径排序：
+    # 整条路径排序时 ~/Downloads 会排在 ~/Desktop 后面，结果选到旧版本。
+    local p
     find "$HOME" -maxdepth 7 \( -path "$HOME/.*" -o -path "$HOME/snap" -o -name '*.旧版-*' \) -prune \
-        -o -type f -path "$1" -print 2>/dev/null | sort -V | tail -n1
+        -o -type f -path "$1" -print 2>/dev/null |
+        while IFS= read -r p; do
+            printf '%s\t%s\n' "$(grep -oE '[0-9]+(\.[0-9]+)+' <<<"$p" | head -n1)" "$p"
+        done | sort -t $'\t' -k1,1V | tail -n1 | cut -f2-
+}
+
+existing_target() {   # 桌面上已有的图标指向的脚本：文件还在、而且是要找的那个程序，就沿用（尊重原来的选择）
+    local line p
+    [ -f "$1" ] || return 1
+    line="$(grep -m1 '^Exec=' "$1")" || return 1
+    p="${line#Exec=}"; p="${p#* }"; p="${p#\"}"; p="${p%\"}"
+    case "$p" in $2) [ -f "$p" ] && echo "$p" ;; *) return 1 ;; esac
 }
 
 # ---------------- 主流程 ----------------
@@ -300,7 +314,7 @@ main() {
     mk board-param-tool.desktop board-param-tool.desktop "域控参数修改" "修改、检查、还原 TDA4 域控 v27hl 的 FCTB 测试参数" \
         "$I/board-param-tool.png" "$HOME/board-param-tool" "域控;参数;TDA4;FCTB;" \
         bash "$T" "域控参数修改" python3 "$HOME/board-param-tool/board_param_tool.py"
-    mk 摄像头开防火墙.desktop camera-firewall.desktop "摄像头开防火墙" "登录摄像头板子 172.168.2.60，打开防火墙（XMT 连不上时用）" \
+    mk 摄像头开防火墙.desktop camera-firewall.desktop "摄像头开防火墙" "登录摄像头板子 172.168.2.60，打开防火墙（XMT 连不上时用；刚刷完 IDC 软件选 2）" \
         "$I/camera-firewall.png" "$HOME" "摄像头;防火墙;XMT;" \
         bash "$T" "摄像头开防火墙" bash "$BIN/camera-firewall.sh"
     mk 录制工作流程.desktop recording-workflow.desktop "录制工作流程" "每天录数据的步骤说明（网页）" \
@@ -314,7 +328,7 @@ main() {
     echo
     echo "     厂商软件的快捷方式（要先把厂商软件拷到这台电脑的家目录里）："
     local J3 XMT d icon
-    J3="$(find_in_home '*/matrix-client*/adas-client-ui.sh')"
+    J3="$(existing_target "$DESK/ADAS-Client.desktop" '*/adas-client-ui.sh' || find_in_home '*/matrix-client*/adas-client-ui.sh')"
     if [ -n "$J3" ]; then
         d="$(dirname "$J3")"
         icon="$d/clayer_res/car1.png"; [ -f "$icon" ] || icon="$I/horizon-j3.png"
@@ -323,7 +337,7 @@ main() {
     else
         info "没找到地平线J3（matrix-client-v3），跳过。拷到这台电脑后重新运行本脚本即可。"
     fi
-    XMT="$(find_in_home '*/xmt2target/start.sh')"
+    XMT="$(existing_target "$DESK/XMT-Record.desktop" '*/xmt2target/start.sh' || find_in_home '*/xmt2target/start.sh')"
     if [ -n "$XMT" ]; then
         mk XMT-Record.desktop xmt-record.desktop "XMT录制" "XMT2 录制" \
             "$I/xmt-record.png" "$(dirname "$XMT")" "XMT;录制;" sh "$XMT" && info "（用的是：$(pretty "$XMT")）"

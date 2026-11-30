@@ -8,9 +8,11 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SRC="$HERE/录制工具合集"
 OUT="$HERE/录制工具合集.zip"
 [ -d "$SRC/工具" ] || { echo "❌ 找不到 $SRC"; exit 1; }
+cd "$HERE"   # python 从仓库根目录运行：这里没有 .py 文件，不会误加载别的模块。
+             # 不用 python3 -I：-I 会跳过用户目录，用 pip --user 装的 PyQt5 就找不到了。
 
 echo "== 渲染图标"
-QT_QPA_PLATFORM=offscreen python3 -I - "$SRC/工具/公共/icons" <<'PY'
+QT_QPA_PLATFORM=offscreen python3 - "$SRC/工具/公共/icons" <<'PY'
 import glob, os, sys
 from PyQt5 import QtCore, QtGui, QtSvg, QtWidgets
 app = QtWidgets.QApplication([])
@@ -30,9 +32,14 @@ for svg in sorted(glob.glob(os.path.join(sys.argv[1], "*.svg"))):
     print("  ", os.path.basename(png))
 PY
 
+echo "== 生成录制数据管理工具的更新记录"
+T="$SRC/工具/mcap-upload-tracker"
+python3 "$T/mcap_tool.py" --changelog > "$T/更新记录.md"
+echo "   v$(python3 "$T/mcap_tool.py" --version) → 工具/mcap-upload-tracker/更新记录.md"
+
 date +%Y-%m-%d > "$SRC/VERSION"
 echo "== 打包（版本 $(cat "$SRC/VERSION")）"
-python3 -I - "$SRC" "$OUT" <<'PY'
+python3 - "$SRC" "$OUT" <<'PY'
 import os, sys, time, zipfile
 src, out = sys.argv[1], sys.argv[2]
 base = os.path.dirname(src)

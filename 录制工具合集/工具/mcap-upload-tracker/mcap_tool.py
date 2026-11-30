@@ -24,6 +24,54 @@ import datetime
 from PyQt5 import QtWidgets, QtGui, QtCore
 
 APP_NAME = "mcap-tool"
+APP_TITLE = "录制数据管理工具"
+
+# ---------------- 版本 ----------------
+# 改了功能：把 VERSION 加一，并在 CHANGELOG 最上面加一条（同一个版本号）。
+# 工具窗口标题和右下角显示版本；升级后第一次打开会弹出这次的更新内容。
+# 打包.sh 会用  python3 mcap_tool.py --changelog  生成同目录的「更新记录.md」。
+VERSION = "1.3.0"
+CHANGELOG = [  # (版本, 日期, [更新内容])，新的在最上面
+    ("1.3.0", "2026-11-30", [
+        "「③ 上传云端」扫描时，除了本机数据目录，也会扫描插着的移动硬盘 / U 盘根目录里"
+        "同名的当天文件夹（如 EU2-20261127Highspeed）。数据已经备份到硬盘、本机删掉了，"
+        "也能直接从硬盘上传，不用再拷回电脑。",
+        "上传列表新增「来源」列（本机 / 硬盘名）。本机和硬盘都有的同一段只传一份，优先用本机的。",
+        "上传和校验只认当天文件夹第一层的录制，以及每段视频文件夹里直接放着的文件（camera.mp4），"
+        "不会把套在文件夹里的其他录制副本一起传上去。",
+        "上传用的是扫描时的日期和速度：扫描后再改日期/速度，会提示先重新扫描，避免传错文件夹。",
+        "窗口标题和右下角显示版本号；点「更新记录」可查看历次更新；升级后第一次打开会提示更新内容。",
+    ]),
+    ("1.2.0", "2026-11-29", [
+        "识别新版 XMT 文件名里的「_数字」后缀（如 mcapWriter_record_20261128-144622_2.mcap，"
+        "视频文件夹同名也带后缀），整理、备份、上传都能认出来。「（复件）」等手动副本仍然不认。",
+    ]),
+    ("1.1.0", "2026-11-07", [
+        "修复 12 处问题：判断文件是否还在录制更保守（宁可跳过也不误移）、整理按扫描时的结果执行、"
+        "备份/上传任务不会重复启动、云端去重按整段（mcap + 视频）的所有文件比对等。",
+    ]),
+    ("1.0.0", "2026-11-06", [
+        "第一个版本：① 整理（按高低速归入当天文件夹）② 备份硬盘（复制 + 校验）"
+        "③ 上传云端（勾选、查重复、显示总大小）④ 设置。",
+    ]),
+]
+
+
+def _vtuple(v):
+    return tuple(int(x) for x in re.findall(r"\d+", v or "")) or (0,)
+
+
+def changelog_markdown():
+    lines = [f"# {APP_TITLE} · 更新记录", "",
+             f"当前版本：**v{VERSION}**。工具窗口标题和右下角会显示版本号，"
+             "点右下角「更新记录」可以在工具里看到同样的内容。", "",
+             "本文件由 `python3 mcap_tool.py --changelog` 生成（打包.sh 会自动更新），"
+             "改更新记录请改 mcap_tool.py 开头的 CHANGELOG。", ""]
+    for ver, date, items in CHANGELOG:
+        lines.append(f"## v{ver}（{date}）")
+        lines += [f"- {x}" for x in items]
+        lines.append("")
+    return "\n".join(lines)
 
 
 # ---------------- 配置 ----------------
@@ -43,6 +91,7 @@ DEFAULT_CONFIG = {
     "j3_subdir": "J3",
     "drive_dir": "",
     "day_prefix": "EU2",
+    "last_seen_version": "",   # 上次打开时的版本，用来在升级后提示更新内容
     "rclone_path": os.path.join(os.path.expanduser("~"), ".local/bin/rclone"),
     "cos": {
         "remote": "cos",
@@ -90,7 +139,9 @@ def rclone_bin(cfg):
 
 
 # ---------------- 命名规则 ----------------
-MCAP_RE = re.compile(r"^(mcapWriter_record_(\d{8})-(\d{6}))\.mcap$")
+# 新版 XMT 会在时间后面加 _数字（如 mcapWriter_record_20261128-144622_2.mcap，
+# 视频文件夹同名也带后缀），后缀算作录制名的一部分；「（复件）」等手动副本不认。
+MCAP_RE = re.compile(r"^(mcapWriter_record_(\d{8})-(\d{6})(?:_\d+)?)\.mcap$")
 J3_RE = re.compile(r"^(ADAS_(\d{8})-(\d{6})_\d+_\d+)\.pack$")
 VIDEO_EXT = (".mp4", ".mkv", ".avi", ".mov")
 
@@ -110,6 +161,55 @@ def cloud_prefix(cfg, date, speed):
     # 云端惯例：Highspeed 大写 H，lowspeed 小写 l
     suff = "Highspeed" if speed == "high" else "lowspeed"
     return f"{cfg['day_prefix']}-{date}{suff}"
+
+
+def removable_roots(cfg):
+    """现在插着的移动硬盘 / U 盘（挂载点），外加设置里填的「移动硬盘目录」。"""
+    cands = []
+    d = (cfg.get("drive_dir") or "").strip()
+    if d:
+        cands.append(os.path.expanduser(d))
+    if os.name == "nt":
+        sysdrive = (os.environ.get("SystemDrive") or "C:").upper()
+        for letter in "DEFGHIJKLMNOPQRSTUVWXYZ":
+            if f"{letter}:" != sysdrive and os.path.isdir(f"{letter}:\\"):
+                cands.append(f"{letter}:\\")
+    else:
+        user = os.environ.get("USER") or os.path.basename(os.path.expanduser("~"))
+        for base in (f"/media/{user}", f"/run/media/{user}"):
+            try:
+                names = sorted(os.listdir(base))
+            except OSError:
+                continue
+            for x in names:
+                p = os.path.join(base, x)
+                if os.path.ismount(p):
+                    cands.append(p)
+    out, seen = [], set()
+    for p in cands:
+        rp = os.path.realpath(p)
+        if rp not in seen and os.path.isdir(p):
+            seen.add(rp)
+            out.append(p)
+    return out
+
+
+def drive_label(root):
+    name = os.path.basename(root.rstrip("/\\"))
+    return name or root.rstrip("/\\")
+
+
+def drive_day_folder(cfg, root, date, speed):
+    """硬盘上的当天文件夹：和本机同名（如 EU2-20261127Highspeed），不区分大小写。没有返回 None。"""
+    want = os.path.basename(local_day_folder(cfg, date, speed)).lower()
+    try:
+        for x in os.listdir(root):
+            p = os.path.join(root, x)
+            if x.lower() == want and os.path.isdir(p):
+                return p
+    except OSError:
+        pass
+    return None
 
 
 def human(n):
@@ -887,6 +987,7 @@ class UploadTab(QtWidgets.QWidget):
         super().__init__()
         self.cfg = cfg
         self.records = []
+        self.scanned = None   # 扫描时的 (日期, 速度)；上传按这个传，防止扫描后改了日期传错文件夹
         self._build()
 
     def _build(self):
@@ -900,16 +1001,23 @@ class UploadTab(QtWidgets.QWidget):
         self.speed = QtWidgets.QComboBox()
         self.speed.addItems(["低速 lowspeed", "高速 Highspeed"])
         top.addWidget(self.speed)
-        scan = QtWidgets.QPushButton("🔍 扫描本地")
+        scan = QtWidgets.QPushButton("🔍 扫描（本机 + 硬盘）")
         scan.clicked.connect(self.scan)
         top.addWidget(scan)
         top.addStretch(1)
         v.addLayout(top)
 
-        self.hint = QtWidgets.QLabel("扫描本地该天该速度的录制 → 勾选要传的（默认全选）→ 检查云端是否已存在（去重）→ 显示总大小 → 上传。")
+        self.hint = QtWidgets.QLabel(
+            "扫描本机和插着的移动硬盘 / U 盘里该天该速度的录制（两边都有的只算一次，优先用本机的）"
+            "→ 勾选要传的（默认全选）→ 检查云端是否已存在（去重）→ 显示总大小 → 上传。")
         self.hint.setObjectName("hint")
         self.hint.setWordWrap(True)
         v.addWidget(self.hint)
+
+        self.where = QtWidgets.QLabel("还没扫描。")
+        self.where.setWordWrap(True)
+        self.where.setTextInteractionFlags(QtCore.Qt.TextSelectableByMouse)
+        v.addWidget(self.where)
 
         selrow = QtWidgets.QHBoxLayout()
         b_all = QtWidgets.QPushButton("全选")
@@ -921,9 +1029,10 @@ class UploadTab(QtWidgets.QWidget):
         selrow.addStretch(1)
         v.addLayout(selrow)
 
-        self.table = QtWidgets.QTableWidget(0, 5)
-        self.table.setHorizontalHeaderLabels(["传", "录制", "时间", "大小", "云端"])
+        self.table = QtWidgets.QTableWidget(0, 6)
+        self.table.setHorizontalHeaderLabels(["传", "录制", "时间", "大小", "来源", "云端"])
         self.table.horizontalHeader().setSectionResizeMode(1, QtWidgets.QHeaderView.Stretch)
+        self.table.horizontalHeader().setSectionResizeMode(4, QtWidgets.QHeaderView.ResizeToContents)
         self.table.setEditTriggers(QtWidgets.QAbstractItemView.NoEditTriggers)
         v.addWidget(self.table, 1)
 
@@ -948,23 +1057,65 @@ class UploadTab(QtWidgets.QWidget):
     def _speed(self):
         return "low" if self.speed.currentIndex() == 0 else "high"
 
-    def _local_folder(self):
-        return local_day_folder(self.cfg, self.date.text().strip(), self._speed())
+    def _sources(self, date, speed):
+        """要扫描的地方：[(来源名, 当天文件夹或 None)]。第一个是本机，后面是每个插着的硬盘。"""
+        local = local_day_folder(self.cfg, date, speed)
+        out = [("本机", local)]
+        seen = {os.path.realpath(local)}
+        for root in removable_roots(self.cfg):
+            f = drive_day_folder(self.cfg, root, date, speed)
+            if f and os.path.realpath(f) in seen:
+                continue   # 数据目录本身就设在这块硬盘上
+            if f:
+                seen.add(os.path.realpath(f))
+            out.append((f"硬盘 {drive_label(root)}", f))
+        return out
 
     def scan(self):
         date = self.date.text().strip()
         if not re.fullmatch(r"\d{8}", date):
             QtWidgets.QMessageBox.warning(self, "日期错误", "8 位日期")
             return
-        folder = self._local_folder()
-        self.records = scan_mcap(folder, date)
+        speed = self._speed()
+        day_name = os.path.basename(local_day_folder(self.cfg, date, speed))
+        by_base = {}
+        where = []
+        for label, folder in self._sources(date, speed):
+            if not folder or not os.path.isdir(folder):
+                where.append(f"· {label}：没有 {day_name}")
+                continue
+            recs = scan_mcap(folder, date)
+            where.append(f"· {label}：{folder}（{len(recs)} 段）")
+            for r in recs:
+                r.update(src=label, src_dir=folder, also=[])
+                cur = by_base.get(r["base"])
+                if cur is None:
+                    by_base[r["base"]] = r
+                elif cur["status"] != "完整" and r["status"] == "完整":
+                    r["also"] = cur["also"] + [cur["src"]]   # 先找到的那份不完整，换成完整的这份
+                    by_base[r["base"]] = r
+                else:
+                    cur["also"].append(label)
+        if len(where) == 1:
+            where.append("· 没检测到移动硬盘 / U 盘")
+        self.records = sorted(by_base.values(), key=lambda x: (x["tnum"], x["base"]))
         for r in self.records:
             r["checked"] = True
             r["cloud"] = "?"
+        self.scanned = (date, speed)
+        self.where.setText(f"扫描了 {day_name}：\n" + "\n".join(where))
         self._fill()
         if not self.records:
             QtWidgets.QMessageBox.information(self, "无数据",
-                f"本地 {os.path.basename(folder)} 里没有当天录制。")
+                f"本机和硬盘里都没有 {day_name} 的当天录制。\n\n" + "\n".join(where))
+
+    def _scan_still_valid(self):
+        """扫描后改了日期/速度：提示重新扫描（上传按扫描时的日期/速度，避免传错文件夹）。"""
+        if self.scanned and self.scanned != (self.date.text().strip(), self._speed()):
+            QtWidgets.QMessageBox.warning(self, "请重新扫描",
+                "扫描之后改了日期或速度，列表还是之前扫描的结果。\n请先点「🔍 扫描」再继续。")
+            return False
+        return True
 
     def _fill(self):
         self.table.setRowCount(len(self.records))
@@ -978,12 +1129,16 @@ class UploadTab(QtWidgets.QWidget):
             self._set(i, 1, r["base"])
             self._set(i, 2, r["time"])
             self._set(i, 3, human(r["size"]))
-            self._set(i, 4, r.get("cloud", "?"))
+            src = r.get("src", "本机")
+            if r.get("also"):
+                src += f"（{'、'.join(r['also'])} 也有）"
+            self._set(i, 4, src)
+            self._set(i, 5, r.get("cloud", "?"))
         self._update_stat()
 
     def _set(self, r, c, text):
         it = QtWidgets.QTableWidgetItem(text)
-        if c in (2, 3, 4):
+        if c in (2, 3, 5):
             it.setTextAlignment(QtCore.Qt.AlignCenter)
         self.table.setItem(r, c, it)
 
@@ -1018,9 +1173,19 @@ class UploadTab(QtWidgets.QWidget):
         return self.cfg["cos"]["remote"]
 
     def _cloud_dir(self):
-        date = self.date.text().strip()
-        pref = cloud_prefix(self.cfg, date, self._speed())
+        date, speed = self.scanned or (self.date.text().strip(), self._speed())
+        pref = cloud_prefix(self.cfg, date, speed)
         return f"{self._remote()}:{self.cfg['cos']['bucket']}/{pref}"
+
+    @staticmethod
+    def _filters(recs):
+        # rclone 过滤规则，从上往下第一条匹配的生效。开头的 / 表示当天文件夹第一层。
+        # 视频文件夹只取里面直接放着的文件（camera.mp4），不取子文件夹、也不取 .mcap：
+        # 以前手动拷贝时出现过把别的录制套在视频文件夹里，不能一起传上去。
+        out = ["--filter", "- /*/*.mcap"]
+        for rec in recs:
+            out += ["--filter", f"+ /{rec['base']}.mcap", "--filter", f"+ /{rec['base']}/*"]
+        return out + ["--filter", "- **"]
 
     def _local_fileset(self, r):
         """该段在云端应有的 {相对路径: 大小}（相对云端文件夹根）。
@@ -1032,22 +1197,27 @@ class UploadTab(QtWidgets.QWidget):
             pass
         fold = r.get("folder")
         if fold and os.path.isdir(fold):
-            root = os.path.dirname(fold)  # 本地当天文件夹；relpath 后含 base/ 前缀
-            for b, _dirs, fs in os.walk(fold):
-                for f in fs:
-                    p = os.path.join(b, f)
-                    try:
-                        rel = os.path.relpath(p, root).replace(os.sep, "/")
-                        out[rel] = os.path.getsize(p)
-                    except OSError:
-                        pass
+            # 和上传规则（_filters）一致：只算视频文件夹里直接放着的、不是 .mcap 的文件
+            try:
+                names = os.listdir(fold)
+            except OSError:
+                names = []
+            for f in names:
+                if f.lower().endswith(".mcap"):
+                    continue
+                p = os.path.join(fold, f)
+                try:
+                    if os.path.isfile(p):
+                        out[f"{r['base']}/{f}"] = os.path.getsize(p)
+                except OSError:
+                    pass
         return out
 
     def check_cloud(self):
         if not self._selected():
             QtWidgets.QMessageBox.information(self, "未选择", "先扫描并勾选要传的。")
             return
-        if not self._rclone_ok():
+        if not self._scan_still_valid() or not self._rclone_ok():
             return
         import subprocess
         r = rclone_bin(self.cfg)
@@ -1124,7 +1294,7 @@ class UploadTab(QtWidgets.QWidget):
         if not sel:
             QtWidgets.QMessageBox.information(self, "未选择", "先扫描并勾选。")
             return
-        if not self._rclone_ok():
+        if not self._scan_still_valid() or not self._rclone_ok():
             return
         dup = [r for r in sel if r.get("cloud") == "已存在"]
         overwrite_dups = False
@@ -1143,24 +1313,31 @@ class UploadTab(QtWidgets.QWidget):
             return
         tot = sum(r["size"] for r in todo)
         folder = os.path.basename(self._cloud_dir())
+        groups = {}   # 来源文件夹 → 这里要传的段（本机、每块硬盘各传一次）
+        for rec in todo:
+            groups.setdefault(rec["src_dir"], []).append(rec)
+        lines = [f"上传 {len(todo)} 段，共 {human(tot)} 到 {folder}/："]
+        for recs in groups.values():
+            lines.append(f"  · 来自{recs[0]['src']}：{len(recs)} 段，{human(sum(x['size'] for x in recs))}")
+        if any(recs[0]["src"] != "本机" for recs in groups.values()):
+            lines.append("\n上传和校验完成之前，请不要拔硬盘。")
         if QtWidgets.QMessageBox.question(self, "确认上传",
-                f"上传 {len(todo)} 段，共 {human(tot)} 到 {folder}/。继续？") != QtWidgets.QMessageBox.Yes:
+                "\n".join(lines) + "\n\n继续？") != QtWidgets.QMessageBox.Yes:
             return
         r = rclone_bin(self.cfg)
-        src = self._local_folder()
         cd = self._cloud_dir()
-        inc = []
-        for rec in todo:
-            inc += ["--include", f"{rec['base']}.mcap", "--include", f"{rec['base']}/**"]
-        argv = [r, "copy", src + "/", cd + "/"] + inc + [
-            "--transfers", "6", "--s3-chunk-size", "32M", "--s3-upload-concurrency", "4",
-            "--stats", "5s", "--stats-one-line", "-v"]
-        if overwrite_dups:
-            argv.append("--ignore-times")   # 覆盖：强制重传，不按大小/时间跳过
-        cmds = [("上传", argv),
-                ("校验(大小)", [r, "check", src + "/", cd + "/"] +
-                 [a for rec in todo for a in ("--include", f"{rec['base']}.mcap", "--include", f"{rec['base']}/**")] +
-                 ["--size-only", "--one-way"])]
+        cmds = []
+        for src, recs in groups.items():
+            flt = self._filters(recs)
+            argv = [r, "copy", src + "/", cd + "/"] + flt + [
+                "--transfers", "6", "--s3-chunk-size", "32M", "--s3-upload-concurrency", "4",
+                "--stats", "5s", "--stats-one-line", "-v"]
+            if overwrite_dups:
+                argv.append("--ignore-times")   # 覆盖：强制重传，不按大小/时间跳过
+            name = recs[0]["src"]
+            cmds.append((f"上传（来自{name}，{len(recs)} 段）", argv))
+            cmds.append((f"校验(大小)（{name}）",
+                         [r, "check", src + "/", cd + "/"] + flt + ["--size-only", "--one-way"]))
         self.runner.run(cmds)
 
     def _done(self, ok):
@@ -1293,21 +1470,72 @@ QHeaderView::section { background:#f0f3f6; padding:5px; border:none; border-righ
 QTableWidget { gridline-color:#eceff1; border:1px solid #d0d7de; border-radius:6px; background:white; }
 QTabBar::tab { padding:7px 16px; }
 QTabBar::tab:selected { color:#1f6feb; font-weight:bold; }
+QLabel#version { color:#57606a; font-size:12px; }
 """
+
+
+def show_changelog(parent, entries=None, title="更新记录", intro=""):
+    """弹窗显示更新记录。entries 默认是全部。"""
+    entries = CHANGELOG if entries is None else entries
+    esc = lambda s: (s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;"))
+    html = [f"<p>{esc(intro)}</p>" if intro else ""]
+    for ver, date, items in entries:
+        cur = "（当前版本）" if ver == VERSION else ""
+        html.append(f"<h3 style='margin-bottom:2px'>v{ver}　<span style='color:#57606a;font-weight:normal'>"
+                    f"{date}{cur}</span></h3><ul style='margin-top:2px'>")
+        html += [f"<li style='margin-bottom:4px'>{esc(x)}</li>" for x in items]
+        html.append("</ul>")
+    dlg = QtWidgets.QDialog(parent)
+    dlg.setWindowTitle(f"{APP_TITLE} · {title}")
+    dlg.resize(640, 460)
+    lay = QtWidgets.QVBoxLayout(dlg)
+    tb = QtWidgets.QTextBrowser()
+    tb.setHtml("".join(html))
+    lay.addWidget(tb, 1)
+    ok = QtWidgets.QPushButton("知道了")
+    ok.setObjectName("primary")
+    ok.clicked.connect(dlg.accept)
+    row = QtWidgets.QHBoxLayout()
+    row.addStretch(1)
+    row.addWidget(ok)
+    lay.addLayout(row)
+    dlg.exec_()
 
 
 class Main(QtWidgets.QWidget):
     def __init__(self):
         super().__init__()
+        self._had_config = os.path.exists(CONFIG_FILE)   # 没有配置文件 = 这台电脑第一次用，不弹更新提示
         self.cfg = load_config()
-        self.setWindowTitle("录制数据管理工具")
+        self.setWindowTitle(f"{APP_TITLE}  v{VERSION}")
         self.setWindowIcon(QtGui.QIcon.fromTheme("drive-harddisk"))
         self.resize(900, 720)
         self.setStyleSheet(STYLE)
         v = QtWidgets.QVBoxLayout(self)
         self.tabs = QtWidgets.QTabWidget()
         v.addWidget(self.tabs)
+        foot = QtWidgets.QHBoxLayout()
+        foot.addStretch(1)
+        ver = QtWidgets.QLabel(f"版本 v{VERSION}（{CHANGELOG[0][1]}）　<a href='#'>更新记录</a>")
+        ver.setObjectName("version")
+        ver.linkActivated.connect(lambda _: show_changelog(self))
+        foot.addWidget(ver)
+        v.addLayout(foot)
         self._build_tabs()
+        QtCore.QTimer.singleShot(400, self._whats_new)
+
+    def _whats_new(self):
+        last = self.cfg.get("last_seen_version", "")
+        if last == VERSION:
+            return
+        self.cfg["last_seen_version"] = VERSION
+        save_config(self.cfg)
+        if not self._had_config:
+            return
+        newer = [e for e in CHANGELOG if _vtuple(e[0]) > _vtuple(last)] if last else CHANGELOG[:1]
+        if newer:
+            show_changelog(self, newer, title="已更新",
+                           intro=f"录制数据管理工具已更新到 v{VERSION}，这次更新的内容：")
 
     def _build_tabs(self):
         self.tabs.clear()
@@ -1332,6 +1560,12 @@ class Main(QtWidgets.QWidget):
 
 
 def main():
+    if "--version" in sys.argv[1:]:
+        print(VERSION)
+        return
+    if "--changelog" in sys.argv[1:]:
+        print(changelog_markdown())
+        return
     app = QtWidgets.QApplication(sys.argv)
     w = Main()
     w.show()

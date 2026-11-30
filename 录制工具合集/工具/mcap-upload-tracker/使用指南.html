@@ -242,7 +242,7 @@ chmod +x ~/.local/bin/rclone
       <h3>③ 上传云端（IBM COS）</h3>
       <div class="flow">
         <span class="node start">选日期/速度</span><span class="arrow">→</span>
-        <span class="node">🔍扫描本地</span><span class="arrow">→</span>
+        <span class="node">🔍扫描（本机+硬盘）</span><span class="arrow">→</span>
         <span class="node">勾选要传的</span><span class="arrow">→</span>
         <span class="node warn">①查重复+算总大小</span><span class="arrow">→</span>
         <span class="node end">②上传</span>
@@ -252,6 +252,7 @@ chmod +x ~/.local/bin/rclone
         <figcaption>↑ 上传页：底部显示「选中N段 | 总大小X GB」，上传前就知道要传多少。</figcaption>
       </figure>
       <ul class="clean">
+        <li><b>本机删了、只在硬盘上的也能传</b>：插上移动硬盘 / U 盘再扫描，硬盘里同名的当天文件夹会一起列出来，「来源」列显示来自本机还是哪块硬盘，两边都有的只传一份。上传完成前不要拔硬盘。</li>
         <li><b>上传前显示选中总大小</b>。</li>
         <li><b>去重</b>：云端已有的标「已存在」，默认跳过只传新的（也可覆盖）。</li>
         <li>云端当天文件夹：已有就传进去，没有就新建（命名 <code class="inline">EU2-日期Highspeed/lowspeed</code>）。</li>
